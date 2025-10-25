@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>HUD WebSocket Test</title>
+    <style>
+        body { font-family: monospace; padding: 20px; background: #1e1e1e; color: #fff; }
+        #log { white-space: pre-wrap; background: #000; padding: 20px; border-radius: 8px; }
+        .success { color: #0f0; }
+        .error { color: #f00; }
+        .info { color: #0ff; }
+        .data { color: #ff0; }
+    </style>
+</head>
+<body>
+    <h1>🔌 HUD WebSocket Connection Test</h1>
+    <div id="log"></div>
+
+    <script>
+        const log = document.getElementById('log');
+
+        function addLog(message, type = 'info') {
+            const time = new Date().toLocaleTimeString();
+            const line = document.createElement('div');
+            line.className = type;
+            line.textContent = `[${time}] ${message}`;
+            log.appendChild(line);
+            console.log(message);
+        }
+
+        addLog('🚀 Starting HUD WebSocket test...', 'info');
+
+        // Try both HTTP and HTTPS
+        const urls = [
+            'wss://localhost:8000/ws/hud',
+            'ws://localhost:8000/ws/hud'
+        ];
+
+        function tryConnect(urlIndex = 0) {
+            if (urlIndex >= urls.length) {
+                addLog('❌ All connection attempts failed', 'error');
+                return;
+            }
+
+            const url = urls[urlIndex];
+            addLog(`🔌 Attempting to connect to: ${url}`, 'info');
+
+            const ws = new WebSocket(url);
+
+            ws.onopen = () => {
+                addLog(`✅ CONNECTED to ${url}!`, 'success');
+                addLog('   WebSocket readyState: ' + ws.readyState + ' (1=OPEN)', 'success');
+                addLog('⏳ Waiting for HUD data...', 'info');
+            };
+
+            ws.onmessage = (event) => {
+                addLog('📨 RAW MESSAGE RECEIVED:', 'success');
+                addLog(event.data, 'data');
+                try {
+                    const data = JSON.parse(event.data);
+                    addLog('📊 Parsed data:', 'success');
+                    addLog(`   Pace: ${data.pace_wpm} WPM`, 'data');
+                    addLog(`   Tension: ${(data.tension * 100).toFixed(0)}%`, 'data');
+                    addLog(`   Fillers: ${data.trigger_rate_per_min}/min`, 'data');
+                    addLog(`   Pause Ratio: ${(data.pause_ratio * 100).toFixed(0)}%`, 'data');
+                } catch (e) {
+                    addLog('   Failed to parse: ' + e.message, 'error');
+                }
+            };
+
+            ws.onerror = (err) => {
+                addLog(`❌ WebSocket ERROR on ${url}: ${err}`, 'error');
+                addLog('   Trying next URL...', 'info');
+                ws.close();
+                setTimeout(() => tryConnect(urlIndex + 1), 1000);
+            };
+
+            ws.onclose = (event) => {
+                addLog(`⚠️ WebSocket CLOSED - Code: ${event.code}, Reason: ${event.reason}`, 'error');
+                if (event.code !== 1000) {  // 1000 = normal closure
+                    addLog('   Trying next URL...', 'info');
+                    setTimeout(() => tryConnect(urlIndex + 1), 1000);
+                }
+            };
+        }
+
+        tryConnect();
+    </script>
+</body>
+</html>

@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NeuroLens Diagnostic</title>
+    <style>
+        body {
+            font-family: monospace;
+            background: #0a0a0a;
+            color: #00ff00;
+            padding: 20px;
+            font-size: 18px;
+        }
+        .pass { color: #00ff00; }
+        .fail { color: #ff0000; }
+        .info { color: #ffaa00; }
+        h1 { color: #00aaff; }
+        pre {
+            background: #1a1a1a;
+            padding: 10px;
+            border: 1px solid #333;
+            overflow-x: auto;
+        }
+        .test {
+            margin: 15px 0;
+            padding: 10px;
+            background: #1a1a1a;
+            border-left: 4px solid #333;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔍 NeuroLens Diagnostic Tool</h1>
+    <div id="results"></div>
+
+    <script>
+        const results = document.getElementById('results');
+
+        function addTest(name, passed, details = '') {
+            const div = document.createElement('div');
+            div.className = 'test';
+            const status = passed ? '<span class="pass">✓ PASS</span>' : '<span class="fail">✗ FAIL</span>';
+            div.innerHTML = `<strong>${status} ${name}</strong>`;
+            if (details) {
+                div.innerHTML += `<pre class="info">${details}</pre>`;
+            }
+            results.appendChild(div);
+        }
+
+        async function runDiagnostics() {
+            console.log('[Diagnostic] Starting tests...');
+
+            // Test 1: User Agent
+            addTest('Browser Detection', true, `User Agent: ${navigator.userAgent}`);
+
+            // Test 2: HTTPS
+            const isHttps = window.location.protocol === 'https:';
+            addTest('HTTPS Connection', isHttps, `Protocol: ${window.location.protocol}`);
+
+            // Test 3: navigator.xr
+            const hasXR = typeof navigator.xr !== 'undefined';
+            addTest('navigator.xr exists', hasXR, hasXR ? 'WebXR API is available' : 'WebXR API is NOT available - check chrome://flags');
+
+            // Test 4: MediaDevices
+            const hasMedia = typeof navigator.mediaDevices !== 'undefined';
+            addTest('navigator.mediaDevices exists', hasMedia, hasMedia ? 'Media API available' : 'Media API NOT available');
+
+            // Test 5: getUserMedia
+            const hasGetUserMedia = navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia !== 'undefined';
+            addTest('getUserMedia exists', hasGetUserMedia);
+
+            // Test 6: WebXR session support
+            if (hasXR) {
+                try {
+                    const vrSupported = await navigator.xr.isSessionSupported('immersive-vr');
+                    addTest('VR Session Support', vrSupported, vrSupported ? 'immersive-vr is supported' : 'immersive-vr NOT supported');
+                } catch (err) {
+                    addTest('VR Session Support', false, `Error: ${err.message}`);
+                }
+            } else {
+                addTest('VR Session Support', false, 'Cannot test - navigator.xr not available');
+            }
+
+            // Test 7: WebSocket
+            const hasWebSocket = typeof WebSocket !== 'undefined';
+            addTest('WebSocket API', hasWebSocket);
+
+            // Test 8: Try WebSocket connection
+            if (hasWebSocket) {
+                try {
+                    const wsUrl = 'wss://10.0.6.17:8000/ws/hud';
+                    const ws = new WebSocket(wsUrl);
+
+                    ws.onopen = () => {
+                        addTest('Backend WebSocket Connection', true, `Connected to ${wsUrl}`);
+                        ws.close();
+                    };
+
+                    ws.onerror = (err) => {
+                        addTest('Backend WebSocket Connection', false, `Failed to connect to ${wsUrl}\nError: ${err.message || 'Connection refused'}`);
+                    };
+
+                    setTimeout(() => {
+                        if (ws.readyState !== WebSocket.OPEN) {
+                            addTest('Backend WebSocket Connection', false, `Timeout connecting to ${wsUrl}\nState: ${ws.readyState}`);
+                        }
+                    }, 5000);
+
+                } catch (err) {
+                    addTest('Backend WebSocket Connection', false, `Error: ${err.message}`);
+                }
+            }
+
+            // Test 9: THREE.js check
+            const scriptTag = document.createElement('script');
+            scriptTag.src = 'three.min.js';
+            scriptTag.onload = () => {
+                const hasThree = typeof THREE !== 'undefined';
+                addTest('THREE.js Library', hasThree, hasThree ? `THREE.js version r${THREE.REVISION}` : 'THREE.js failed to load');
+            };
+            scriptTag.onerror = () => {
+                addTest('THREE.js Library', false, 'Failed to load three.min.js');
+            };
+            document.head.appendChild(scriptTag);
+
+            // Test 10: Screen info
+            addTest('Screen Info', true, `Resolution: ${window.screen.width}x${window.screen.height}\nWindow: ${window.innerWidth}x${window.innerHeight}`);
+
+            console.log('[Diagnostic] All tests completed');
+        }
+
+        runDiagnostics();
+    </script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Recurte NeuroLens - Quest 3 HUD</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="info">
+        <h1>Recurte NeuroLens</h1>
+        <p id="status">Initializing...</p>
+        <button id="startButton" disabled>Start Session</button>
+        <p id="debug"></p>
+    </div>
+
+    <!-- Hidden canvas for HUD rendering -->
+    <canvas id="hudCanvas" width="512" height="512"></canvas>
+
+    <!-- Three.js and WebXR -->
+    <script src="three.min.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>

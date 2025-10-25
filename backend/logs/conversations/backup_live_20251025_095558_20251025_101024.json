@@ -1,0 +1,36 @@
+{
+  "session_id": "live_20251025_095558",
+  "start_time": "2025-10-25T09:55:58.898186",
+  "transcript": [
+    {
+      "timestamp": 1761412219.692918,
+      "time_offset": 0.0,
+      "text": "Hello, hello. Betty bought some butter but the butter was bitter so Betty bought some better butter to make the bitter butter better. Hi, I am Sukriti Sehgal. I have like 5 years of experience in tech industry. I love San Francisco and I like, I'm making an AR app that might help a lot of people. Sorry. Yeah. Thank you. I'm making an AR app that might help a lot of people. Sorry. Yeah. Thank you.",
+      "word_count": 77,
+      "metrics": {}
+    }
+  ],
+  "metrics_history": [
+    {
+      "timestamp": "2025-10-25T10:10:24.032029",
+      "metrics": {
+        "pace_wpm": 5.367133328911132,
+        "tension": 0.7807512401090999,
+        "trigger_rate_per_min": 0.13940606049119825,
+        "pause_ratio": 0.15,
+        "loudness_var": 0.3,
+        "pitch_instability": 0.4
+      }
+    }
+  ],
+  "ai_suggestions": [
+    {
+      "timestamp": 1761412219.692918,
+      "suggestion": "Monitor candidate responses.",
+      "next_question": "Can you elaborate on that?"
+    }
+  ],
+  "end_time": null,
+  "session_start_timestamp": 1761412219.692918,
+  "backup_time": "2025-10-25T10:10:24.032167"
+}

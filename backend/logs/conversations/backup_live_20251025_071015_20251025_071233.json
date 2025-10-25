@@ -1,0 +1,36 @@
+{
+  "session_id": "live_20251025_071015",
+  "start_time": "2025-10-25T07:10:15.395808",
+  "transcript": [
+    {
+      "timestamp": 1761401553.7269828,
+      "time_offset": 0.0,
+      "text": "you",
+      "word_count": 1,
+      "metrics": {}
+    }
+  ],
+  "metrics_history": [
+    {
+      "timestamp": "2025-10-25T07:12:33.946295",
+      "metrics": {
+        "pace_wpm": 0.43374175847839386,
+        "tension": 0.7983317624673908,
+        "trigger_rate_per_min": 0.0,
+        "pause_ratio": 0.15,
+        "loudness_var": 0.3,
+        "pitch_instability": 0.4
+      }
+    }
+  ],
+  "ai_suggestions": [
+    {
+      "timestamp": 1761401553.7269828,
+      "suggestion": "Ease tension with calming tone",
+      "next_question": "Can you elaborate further?"
+    }
+  ],
+  "end_time": null,
+  "session_start_timestamp": 1761401553.7269828,
+  "backup_time": "2025-10-25T07:12:33.946382"
+}

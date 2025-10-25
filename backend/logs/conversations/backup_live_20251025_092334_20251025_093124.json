@@ -1,0 +1,36 @@
+{
+  "session_id": "live_20251025_092334",
+  "start_time": "2025-10-25T09:23:34.086382",
+  "transcript": [
+    {
+      "timestamp": 1761409883.928142,
+      "time_offset": 0.0,
+      "text": "I have to see. No, agent is not that much because I have to keep it fast. But I have to see the Lama agent.",
+      "word_count": 25,
+      "metrics": {}
+    }
+  ],
+  "metrics_history": [
+    {
+      "timestamp": "2025-10-25T09:31:24.515609",
+      "metrics": {
+        "pace_wpm": 3.192564352512756,
+        "tension": 0.7877209063364894,
+        "trigger_rate_per_min": 0.0,
+        "pause_ratio": 0.15,
+        "loudness_var": 0.3,
+        "pitch_instability": 0.4
+      }
+    }
+  ],
+  "ai_suggestions": [
+    {
+      "timestamp": 1761409883.928142,
+      "suggestion": "Monitor candidate responses.",
+      "next_question": "Can you elaborate on that?"
+    }
+  ],
+  "end_time": null,
+  "session_start_timestamp": 1761409883.928142,
+  "backup_time": "2025-10-25T09:31:24.515716"
+}

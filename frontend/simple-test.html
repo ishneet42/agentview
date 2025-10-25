@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simple Test - NeuroLens</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            margin: 0;
+            padding: 20px;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+        .container {
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(10px);
+            border-radius: 20px;
+            padding: 40px;
+            max-width: 600px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+        }
+        h1 {
+            margin: 0 0 20px 0;
+            font-weight: bold;
+        }
+        .status {
+            background: rgba(0, 255, 0, 0.2);
+            border-radius: 10px;
+            padding: 15px;
+            margin: 10px 0;
+            border: 1px solid rgba(0, 255, 0, 0.3);
+        }
+        .info {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            padding: 15px;
+            margin: 10px 0;
+        }
+        button {
+            background: rgba(255, 255, 255, 0.9);
+            color: #667eea;
+            border: none;
+            border-radius: 10px;
+            padding: 15px 30px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: white;
+        }
+        #log {
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 10px;
+            padding: 15px;
+            margin: 20px 0;
+            max-height: 300px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 12px;
+            white-space: pre-wrap;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>✅ NeuroLens Simple Test</h1>
+        
+        <div class="status">
+            <strong>Frontend Server:</strong> ✅ Running<br>
+            <strong>Location:</strong> <span id="location"></span>
+        </div>
+
+        <div class="info">
+            <strong>Browser:</strong> <span id="browser"></span><br>
+            <strong>WebXR Support:</strong> <span id="webxr"></span><br>
+            <strong>Three.js:</strong> <span id="threejs"></span><br>
+            <strong>Microphone:</strong> <span id="mic"></span>
+        </div>
+
+        <button onclick="testBackend()">Test Backend Connection</button>
+        <button onclick="testWebSocket()">Test WebSocket</button>
+        <button onclick="window.location.href='/'">Go to Main App</button>
+
+        <div id="log"></div>
+    </div>
+
+    <script>
+        const logEl = document.getElementById('log');
+        
+        function log(msg) {
+            console.log(msg);
+            logEl.textContent += new Date().toLocaleTimeString() + ' - ' + msg + '\n';
+            logEl.scrollTop = logEl.scrollHeight;
+        }
+
+        // Display info
+        document.getElementById('location').textContent = window.location.href;
+        document.getElementById('browser').textContent = navigator.userAgent.includes('OculusBrowser') ? 
+            'Meta Quest Browser' : 'Desktop Browser';
+        document.getElementById('webxr').textContent = navigator.xr ? '✅ Available' : '❌ Not Available';
+        
+        // Check Three.js
+        fetch('three.min.js')
+            .then(r => document.getElementById('threejs').textContent = r.ok ? '✅ Found' : '❌ Missing')
+            .catch(() => document.getElementById('threejs').textContent = '❌ Error loading');
+
+        // Check microphone
+        if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+            navigator.mediaDevices.enumerateDevices()
+                .then(devices => {
+                    const hasMic = devices.some(d => d.kind === 'audioinput');
+                    document.getElementById('mic').textContent = hasMic ? '✅ Found' : '❌ Not Found';
+                })
+                .catch(() => document.getElementById('mic').textContent = '❌ Permission needed');
+        } else {
+            document.getElementById('mic').textContent = '❌ API not available';
+        }
+
+        async function testBackend() {
+            log('Testing backend connection...');
+            const protocol = window.location.protocol === 'https:' ? 'https:' : 'http:';
+            const url = `${protocol}//${window.location.hostname}:8000/health`;
+            
+            try {
+                log('Connecting to: ' + url);
+                const response = await fetch(url);
+                const data = await response.json();
+                log('✅ Backend connected!');
+                log('Status: ' + data.status);
+                log('Service: ' + data.service);
+                log('Uptime: ' + data.uptime_seconds + 's');
+                log('Active sessions: ' + data.metrics.active_sessions);
+            } catch (err) {
+                log('❌ Backend connection failed: ' + err.message);
+                log('Make sure backend is running on port 8000');
+            }
+        }
+
+        async function testWebSocket() {
+            log('Testing WebSocket connection...');
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const url = `${protocol}//${window.location.hostname}:8000/ws/hud`;
+            
+            try {
+                log('Connecting to: ' + url);
+                const ws = new WebSocket(url);
+                
+                ws.onopen = () => {
+                    log('✅ WebSocket connected!');
+                    log('Waiting for HUD data...');
+                };
+                
+                ws.onmessage = (event) => {
+                    const data = JSON.parse(event.data);
+                    log('📊 Received HUD data:');
+                    log('  Pace: ' + data.pace_wpm + ' WPM');
+                    log('  Tension: ' + (data.tension * 100).toFixed(0) + '%');
+                    log('  Fillers: ' + data.trigger_rate_per_min + '/min');
+                    ws.close();
+                };
+                
+                ws.onerror = (err) => {
+                    log('❌ WebSocket error: ' + err);
+                };
+                
+                ws.onclose = () => {
+                    log('WebSocket closed');
+                };
+                
+                setTimeout(() => {
+                    if (ws.readyState === WebSocket.OPEN) {
+                        ws.close();
+                        log('Test complete');
+                    }
+                }, 10000);
+                
+            } catch (err) {
+                log('❌ WebSocket failed: ' + err.message);
+            }
+        }
+
+        log('🚀 Test page loaded successfully');
+        log('Click buttons above to test connections');
+    </script>
+</body>
+</html>

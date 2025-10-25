@@ -1,0 +1,116 @@
+# Warp Workflows Configuration
+# https://docs.warp.dev/features/workflows
+
+name: Recurte NeuroLens
+
+workflows:
+  # Start all services
+  - name: start_all
+    description: "Start gateway, all agents, and terminal HUD"
+    command: |
+      docker-compose up -d
+      sleep 5
+      python3 warp_hud.py
+
+  # Start backend only (for development)
+  - name: start_backend
+    description: "Start gateway and agents (Docker)"
+    command: docker-compose up -d
+
+  # Start terminal HUD only
+  - name: start_hud
+    description: "Start Warp terminal HUD"
+    command: python3 warp_hud.py
+
+  # Start terminal HUD with camera
+  - name: start_hud_camera
+    description: "Start Warp HUD with laptop camera preview"
+    command: python3 warp_hud.py --camera
+
+  # Serve frontend
+  - name: serve_frontend
+    description: "Serve Quest 3 frontend (requires npx)"
+    command: |
+      cd frontend
+      npx serve -l 5500
+
+  # View logs
+  - name: logs_gateway
+    description: "View gateway logs"
+    command: docker-compose logs -f gateway
+
+  - name: logs_agents
+    description: "View all agent logs"
+    command: docker-compose logs -f ingress_agent stt_agent feature_agent trigger_agent tension_agent coach_agent broadcaster_agent
+
+  # Stop all services
+  - name: stop_all
+    description: "Stop all Docker services"
+    command: docker-compose down
+
+  # Development: Run gateway locally
+  - name: dev_gateway
+    description: "Run gateway locally (for development)"
+    command: |
+      cd backend
+      python gateway.py
+
+  # Development: Run single agent
+  - name: dev_agent
+    description: "Run single agent (specify in command)"
+    command: |
+      cd backend
+      # Edit this line to run specific agent:
+      python agents/ingress_agent.py
+
+  # Setup environment
+  - name: setup
+    description: "Initial setup - install dependencies"
+    command: |
+      echo "Installing backend dependencies..."
+      pip install -r backend/requirements.txt
+      echo "Installing Rich for terminal HUD..."
+      pip install rich websockets
+      echo "✓ Setup complete!"
+      echo ""
+      echo "Next steps:"
+      echo "1. Copy .env.sample to .env and add DEEPGRAM_API_KEY"
+      echo "2. Run 'start_all' workflow to launch system"
+      echo "3. Open frontend/index.html in Quest 3 browser"
+
+  # Health check
+  - name: health
+    description: "Check service health"
+    command: |
+      echo "Checking gateway..."
+      curl -s http://localhost:8000/ | jq .
+      echo ""
+      echo "Checking agents..."
+      docker-compose ps
+
+  # Session management
+  - name: start_session
+    description: "Start a new coaching session"
+    command: |
+      curl -X POST http://localhost:8000/start_session \
+        -H "Content-Type: application/json" \
+        -d '{"use_asi_one": false}' | jq .
+
+  - name: end_session
+    description: "End session (provide session_id)"
+    command: |
+      read -p "Enter session_id: " SESSION_ID
+      curl -X POST http://localhost:8000/end_session/$SESSION_ID | jq .
+
+  # Build and rebuild
+  - name: rebuild
+    description: "Rebuild Docker images"
+    command: docker-compose build --no-cache
+
+  # Clean up
+  - name: clean
+    description: "Clean up containers and volumes"
+    command: |
+      docker-compose down -v
+      rm -rf chroma_data
+      echo "✓ Cleaned up"

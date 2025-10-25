@@ -1,0 +1,225 @@
+version: '3.8'
+
+services:
+  # FastAPI Gateway
+  gateway:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./chroma_data:/app/chroma_data
+      - ./backend/cert.pem:/app/cert.pem:ro
+      - ./backend/key.pem:/app/key.pem:ro
+    networks:
+      - neurolens
+    command: python gateway.py
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.5'
+          memory: 256M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Ingress Agent
+  ingress_agent:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8001:8001"
+    env_file:
+      - .env
+    networks:
+      - neurolens
+    depends_on:
+      - gateway
+    command: python agents/ingress_agent.py
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # STT Agent
+  stt_agent:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8002:8002"
+    env_file:
+      - .env
+    networks:
+      - neurolens
+    depends_on:
+      - gateway
+    command: python agents/stt_agent.py
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Feature Agent
+  feature_agent:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8003:8003"
+    env_file:
+      - .env
+    networks:
+      - neurolens
+    depends_on:
+      - gateway
+    command: python agents/feature_agent.py
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # TriggerWord Agent
+  trigger_agent:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8004:8004"
+    env_file:
+      - .env
+    networks:
+      - neurolens
+    depends_on:
+      - gateway
+    command: python agents/trigger_agent.py
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Tension Agent
+  tension_agent:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8005:8005"
+    env_file:
+      - .env
+    networks:
+      - neurolens
+    depends_on:
+      - gateway
+    command: python agents/tension_agent.py
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Coach Agent
+  coach_agent:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8006:8006"
+    env_file:
+      - .env
+    networks:
+      - neurolens
+    depends_on:
+      - gateway
+    command: python agents/coach_agent.py
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Broadcaster Agent
+  broadcaster_agent:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8007:8007"
+    env_file:
+      - .env
+    networks:
+      - neurolens
+    depends_on:
+      - gateway
+    command: python agents/broadcaster_agent.py
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  neurolens:
+    driver: bridge

@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Recurte NeuroLens - Live Backend</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="info">
+        <h1>Recurte NeuroLens</h1>
+        <p id="status">Initializing...</p>
+        <button id="startButton" disabled>Start Session</button>
+        <p id="debug"></p>
+        <p style="font-size: 0.8em; color: #4CAF50; margin-top: 20px;">
+            ✓ Live Backend Mode: Real metrics from server
+        </p>
+    </div>
+
+    <canvas id="hudCanvas" width="512" height="512"></canvas>
+
+    <script src="three.min.js"></script>
+    <script>
+        // Check if Three.js loaded
+        if (typeof THREE === 'undefined') {
+            console.error('[NeuroLens] THREE.js failed to load!');
+            document.getElementById('status').textContent = '⚠ THREE.js loading failed';
+        } else {
+            console.log('[NeuroLens] THREE.js loaded successfully, version:', THREE.REVISION);
+        }
+
+        // Connect to gateway on port 8000 (Docker with SSL)
+        const GATEWAY_URL = 'wss://10.0.6.17:8000';
+
+        let scene, camera, renderer, hudMesh;
+        let audioWs, hudWs;
+        let mediaStream;
+
+        let currentPace = 0;
+        let currentTension = 0;
+        let currentCue = "Connecting to backend...";
+        let lastCueUpdate = Date.now();
+        let tensionHistory = [];
+
+        const canvas = document.getElementById('hudCanvas');
+        const ctx = canvas.getContext('2d');
+
+        window.addEventListener('DOMContentLoaded', init);
+
+        async function init() {
+            console.log('[NeuroLens] Starting initialization...');
+            updateStatus('Checking WebXR support...');
+
+            // Check if navigator.xr exists
+            console.log('[NeuroLens] navigator.xr exists?', !!navigator.xr);
+            if (!navigator.xr) {
+                updateStatus('⚠ WebXR not supported - use Quest 3 browser');
+                console.error('[NeuroLens] navigator.xr is undefined');
+                return;
+            }
+
+            try {
+                console.log('[NeuroLens] Checking VR session support...');
+                const supported = await navigator.xr.isSessionSupported('immersive-vr');
+                console.log('[NeuroLens] VR supported?', supported);
+
+                if (!supported) {
+                    updateStatus('⚠ VR not available on this device');
+                    return;
+                }
+
+                console.log('[NeuroLens] Setting up Three.js scene...');
+                setupScene();
+                console.log('[NeuroLens] Scene ready!');
+                updateStatus('✓ Ready! Click Start Session.');
+                document.getElementById('startButton').disabled = false;
+
+            } catch (err) {
+                console.error('[NeuroLens] Error during init:', err);
+                updateStatus('Error: ' + err.message);
+                document.getElementById('debug').textContent = 'Debug: ' + err.stack;
+            }
+        }
+
+        function setupScene() {
+            scene = new THREE.Scene();
+            // Transparent background for passthrough mode
+            scene.background = null;
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(0, 1.6, 0);
+
+            renderer = new THREE.WebGLRenderer({
+                antialias: true,
+                alpha: true  // Enable alpha channel for transparency
+            });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.xr.enabled = true;
+            document.body.appendChild(renderer.domElement);
+
+            createHUDBillboard();
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(1, 2, 1);
+            scene.add(directionalLight);
+
+            renderer.setAnimationLoop(render);
+
+            document.getElementById('startButton').addEventListener('click', startSession);
+        }
+
+        function createHUDBillboard() {
+            renderHUD();
+
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.minFilter = THREE.LinearFilter;
+            texture.magFilter = THREE.LinearFilter;
+
+            const material = new THREE.MeshBasicMaterial({
+                map: texture,
+                transparent: true,
+                opacity: 0.95
+            });
+
+            const geometry = new THREE.PlaneGeometry(1.0, 0.6);
+            hudMesh = new THREE.Mesh(geometry, material);
+            // Initial position (will be updated every frame to follow head)
+            hudMesh.position.set(0, 1.6, -1.5);
+            scene.add(hudMesh);
+        }
+
+        function renderHUD() {
+            const w = canvas.width;
+            const h = canvas.height;
+
+            ctx.fillStyle = '#0f1419';
+            ctx.fillRect(0, 0, w, h);
+
+            ctx.strokeStyle = '#3a86ff';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(2, 2, w - 4, h - 4);
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 24px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('NeuroLens Coach', w / 2, 40);
+
+            const cueAge = (Date.now() - lastCueUpdate) / 1000;
+            const cueAlpha = cueAge > 5 ? Math.max(0.3, 1 - (cueAge - 5) / 5) : 1.0;
+
+            ctx.fillStyle = `rgba(255, 200, 87, ${cueAlpha})`;
+            ctx.font = 'bold 18px sans-serif';
+            wrapText(ctx, currentCue, w / 2, 80, w - 80, 26);
+
+            const barY = 160;
+            const barHeight = 30;
+            const barWidth = w - 100;
+            const barX = 50;
+
+            // Pace bar
+            ctx.fillStyle = '#2a2a3e';
+            ctx.fillRect(barX, barY, barWidth, barHeight);
+            ctx.fillStyle = getPaceColor(currentPace);
+            ctx.fillRect(barX, barY, barWidth * Math.min(currentPace / 200, 1.0), barHeight);
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(barX, barY, barWidth, barHeight);
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '16px sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText('Pace', barX, barY - 8);
+            ctx.textAlign = 'right';
+            ctx.fillText(`${currentPace.toFixed(0)} WPM`, barX + barWidth, barY - 8);
+
+            // Tension bar
+            const tensionY = barY + 60;
+            ctx.fillStyle = '#2a2a3e';
+            ctx.fillRect(barX, tensionY, barWidth, barHeight);
+            ctx.fillStyle = getTensionColor(currentTension);
+            ctx.fillRect(barX, tensionY, barWidth * currentTension, barHeight);
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(barX, tensionY, barWidth, barHeight);
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '16px sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText('Tension', barX, tensionY - 8);
+            ctx.textAlign = 'right';
+            ctx.fillText(`${(currentTension * 100).toFixed(0)}%`, barX + barWidth, tensionY - 8);
+
+            // Sparkline
+            const sparkY = tensionY + 80;
+            const sparkHeight = 100;
+
+            if (tensionHistory.length > 1) {
+                ctx.strokeStyle = '#3a86ff';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                const step = barWidth / Math.max(tensionHistory.length - 1, 1);
+                tensionHistory.forEach((t, i) => {
+                    const x = barX + i * step;
+                    const y = sparkY + sparkHeight - (t * sparkHeight);
+                    if (i === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                });
+                ctx.stroke();
+            }
+
+            if (hudMesh) {
+                hudMesh.material.map.needsUpdate = true;
+            }
+        }
+
+        function wrapText(context, text, x, y, maxWidth, lineHeight) {
+            const words = text.split(' ');
+            let line = '';
+            let currentY = y;
+            for (let i = 0; i < words.length; i++) {
+                const testLine = line + words[i] + ' ';
+                const metrics = context.measureText(testLine);
+                if (metrics.width > maxWidth && i > 0) {
+                    context.fillText(line, x, currentY);
+                    line = words[i] + ' ';
+                    currentY += lineHeight;
+                } else {
+                    line = testLine;
+                }
+            }
+            context.fillText(line, x, currentY);
+        }
+
+        function getPaceColor(pace) {
+            if (pace < 105) return '#ff6b6b';
+            if (pace > 155) return '#ff9f43';
+            return '#51cf66';
+        }
+
+        function getTensionColor(tension) {
+            if (tension < 0.30) return '#74b9ff';
+            if (tension > 0.65) return '#ff6b6b';
+            return '#51cf66';
+        }
+
+        async function startAudioCapture() {
+            console.log('[NeuroLens] Starting audio capture...');
+
+            // Get microphone access
+            mediaStream = await navigator.mediaDevices.getUserMedia({
+                audio: {
+                    channelCount: 1,
+                    sampleRate: 16000,
+                    echoCancellation: true,
+                    noiseSuppression: true,
+                    autoGainControl: true
+                }
+            });
+            console.log('[NeuroLens] ✓ Microphone access granted');
+
+            // Connect audio WebSocket
+            audioWs = new WebSocket(`${GATEWAY_URL}/ws/audio`);
+
+            audioWs.onopen = () => {
+                console.log('[NeuroLens] ✓ Audio WebSocket connected');
+
+                // Create audio processor
+                const audioContext = new AudioContext({ sampleRate: 16000 });
+                const source = audioContext.createMediaStreamSource(mediaStream);
+                const processor = audioContext.createScriptProcessor(4096, 1, 1);
+
+                processor.onaudioprocess = (e) => {
+                    if (audioWs.readyState === WebSocket.OPEN) {
+                        const inputData = e.inputBuffer.getChannelData(0);
+                        // Convert Float32 to Int16
+                        const pcmData = new Int16Array(inputData.length);
+                        for (let i = 0; i < inputData.length; i++) {
+                            pcmData[i] = Math.max(-32768, Math.min(32767, inputData[i] * 32768));
+                        }
+                        audioWs.send(pcmData.buffer);
+                    }
+                };
+
+                source.connect(processor);
+                processor.connect(audioContext.destination);
+
+                console.log('[NeuroLens] ✓ Audio streaming to backend');
+            };
+
+            audioWs.onerror = (err) => {
+                console.error('[NeuroLens] Audio WebSocket error:', err);
+            };
+
+            audioWs.onclose = () => {
+                console.log('[NeuroLens] Audio WebSocket closed');
+            };
+        }
+
+        async function startSession() {
+            document.getElementById('startButton').disabled = true;
+            updateStatus('Connecting to backend...');
+            console.log('[NeuroLens] Attempting WebSocket connection to:', GATEWAY_URL);
+
+            try {
+                // Connect to HUD WebSocket
+                hudWs = new WebSocket(`${GATEWAY_URL}/ws/hud`);
+
+                // Timeout if connection takes too long
+                const connectionTimeout = setTimeout(() => {
+                    if (hudWs.readyState !== WebSocket.OPEN) {
+                        console.error('[NeuroLens] Connection timeout. State:', hudWs.readyState);
+                        updateStatus('⚠ Connection timeout - check gateway certificate');
+                        document.getElementById('debug').textContent =
+                            'WebSocket stuck in state: ' + hudWs.readyState +
+                            '\nDid you accept the SSL cert at https://10.0.6.17:8000?';
+                        document.getElementById('startButton').disabled = false;
+                        hudWs.close();
+                    }
+                }, 10000);
+
+                hudWs.onopen = async () => {
+                    clearTimeout(connectionTimeout);
+                    console.log('[NeuroLens] HUD WebSocket connected!');
+
+                    // Now connect audio WebSocket and start microphone
+                    try {
+                        await startAudioCapture();
+                        updateStatus('✓ Backend connected! Entering VR...');
+                        enterVR();
+                    } catch (err) {
+                        console.error('[NeuroLens] Audio setup failed:', err);
+                        updateStatus('⚠ Microphone access failed');
+                        document.getElementById('debug').textContent = 'Mic error: ' + err.message;
+                    }
+                };
+
+                hudWs.onmessage = (event) => {
+                    const data = JSON.parse(event.data);
+                    console.log('[NeuroLens] Received HUD update:', data);
+                    currentPace = data.pace_wpm || 0;
+                    currentTension = data.tension || 0;
+                    if (data.cue) {
+                        currentCue = data.cue;
+                        lastCueUpdate = Date.now();
+                    }
+                    tensionHistory.push(currentTension);
+                    if (tensionHistory.length > 60) tensionHistory.shift();
+                    renderHUD();
+                };
+
+                hudWs.onerror = (err) => {
+                    clearTimeout(connectionTimeout);
+                    console.error('[NeuroLens] WebSocket error:', err);
+                    updateStatus('⚠ Backend connection failed');
+                    document.getElementById('debug').textContent =
+                        'WebSocket error. Did you visit https://10.0.6.17:8000 and accept the certificate?';
+                    document.getElementById('startButton').disabled = false;
+                };
+
+                hudWs.onclose = (event) => {
+                    clearTimeout(connectionTimeout);
+                    console.log('[NeuroLens] WebSocket closed. Code:', event.code, 'Reason:', event.reason);
+                    if (!event.wasClean) {
+                        updateStatus('⚠ Connection closed unexpectedly');
+                        document.getElementById('debug').textContent =
+                            'Connection closed (code: ' + event.code + '). Accept SSL cert at https://10.0.6.17:8000';
+                        document.getElementById('startButton').disabled = false;
+                    }
+                };
+
+            } catch (err) {
+                console.error('[NeuroLens] Exception:', err);
+                updateStatus('Error: ' + err.message);
+                document.getElementById('startButton').disabled = false;
+            }
+        }
+
+        async function enterVR() {
+            try {
+                // Try passthrough mode first (Quest 3 see-through)
+                let session;
+                try {
+                    console.log('[NeuroLens] Attempting passthrough mode...');
+                    session = await navigator.xr.requestSession('immersive-ar', {
+                        requiredFeatures: ['local-floor'],
+                        optionalFeatures: ['layers', 'hand-tracking']
+                    });
+                    console.log('[NeuroLens] ✓ Passthrough mode enabled!');
+                    updateStatus('✓ Passthrough mode active!');
+                } catch (arErr) {
+                    // Fallback to VR mode if passthrough not available
+                    console.log('[NeuroLens] Passthrough not available, using VR mode');
+                    session = await navigator.xr.requestSession('immersive-vr', {
+                        requiredFeatures: ['local-floor'],
+                        optionalFeatures: ['layers']
+                    });
+                    updateStatus('✓ VR mode active!');
+                }
+
+                // Log environment blend mode
+                console.log('[NeuroLens] Environment blend mode:', session.environmentBlendMode);
+
+                await renderer.xr.setSession(session);
+                document.body.classList.add('xr-active');
+
+            } catch (err) {
+                console.error('[NeuroLens] VR session error:', err);
+                updateStatus('VR Error: ' + err.message);
+            }
+        }
+
+        function render() {
+            if (hudMesh && camera) {
+                // Make HUD follow head movement smoothly
+                const headsetPosition = new THREE.Vector3();
+                const headsetQuaternion = new THREE.Quaternion();
+                camera.getWorldPosition(headsetPosition);
+                camera.getWorldQuaternion(headsetQuaternion);
+
+                // Position HUD 1.5 meters in front of where you're looking
+                const forward = new THREE.Vector3(0, 0, -1.5);
+                forward.applyQuaternion(headsetQuaternion);
+
+                hudMesh.position.copy(headsetPosition).add(forward);
+                hudMesh.position.y = headsetPosition.y; // Keep at eye level
+
+                // Make HUD face you
+                hudMesh.lookAt(camera.position);
+            }
+            renderer.render(scene, camera);
+        }
+
+        function updateStatus(msg) {
+            const el = document.getElementById('status');
+            if (el) el.textContent = msg;
+            console.log('STATUS:', msg);
+        }
+    </script>
+</body>
+</html>
