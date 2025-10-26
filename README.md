@@ -8,8 +8,8 @@ Recurte NeuroLens provides **live, non-intrusive feedback** during presentations
 
 - **Quest 3 WebXR HUD**: Floating billboard showing Pace (WPM), Tension (0-1), names and ≤12-word coaching cues. display of pace, stress, and micro-feedback cues (“slow your tone,” “pause to reassure”)
 - **Interactive Dashboard:** Displays trends in stress levels, recovery rate, and interviewer response effectiveness
-- **Parallel Multi-Agent System**: Fetch.ai uAgents orchestrating STT, feature extraction, tension scoring, and rule-based coaching
-- **No LLMs, No Hume**: Pure rule-based system using ProsodyLite tension scoring
+- **Parallel Multi-Agent System**: Wroq orchestrating STT, feature extraction, tension scoring, and rule-based coaching
+
 
 ## Architecture
 
@@ -47,13 +47,14 @@ Quest 3 Mic → Gateway (FastAPI/WebSocket) → uAgents Pipeline → HUD Updates
 
 #### 3. **WebXR Frontend** (`frontend/`)
 - Three.js billboard at ~1.5m, head-locked fallback
-- HTML5 Canvas: 2 bars (Pace, Tension), 60s sparkline
+- React Canvas: 2 bars (Pace, Tension), 60s sparkline
+- designed at figma 
 - Mic: `getUserMedia(16kHz)` → WebSocket
 - Cue fades if unchanged >5s
 
 #### 4. **Warp Terminal HUD** (`warp_hud.py`)
 - Rich library: live Pace/Tension/Cue display
-- Optional `--camera` flag for laptop webcam preview (judges only)
+- shows the suggestions and next questions
 
 #### 5. **Storage** (`backend/storage.py`)
 - **Chroma**: Session aggregates only (avg/peak tension, avg pace, top trigger rate)
@@ -90,7 +91,8 @@ Quest 3 Mic → Gateway (FastAPI/WebSocket) → uAgents Pipeline → HUD Updates
 - **Docker & Docker Compose**
 - **Node.js** (for serving frontend)
 - **Meta Quest 3** with browser
-- **Deepgram API Key** (required)
+- Groq- api
+
 
 ### Installation
 
@@ -125,21 +127,8 @@ Quest 3 Mic → Gateway (FastAPI/WebSocket) → uAgents Pipeline → HUD Updates
 
 ## Running the System
 
-### Option 1: Warp Workflows (Recommended)
 
-If using Warp terminal:
-
-```bash
-# Full system (gateway + agents + terminal HUD)
-warp workflow run start_all
-
-# Or step by step:
-warp workflow run start_backend  # Start Docker services
-warp workflow run serve_frontend # Serve Quest 3 page
-warp workflow run start_hud      # Launch terminal HUD
-```
-
-### Option 2: Manual
+### Manual
 
 **Terminal 1 - Backend:**
 ```bash
@@ -158,7 +147,10 @@ python3 warp_hud.py
 
 # With camera preview (for judges)
 python3 warp_hud.py --camera
+
 ```
+**terminal 4 - dash board
+showing the sessions and metrics 
 
 **Quest 3:**
 1. Open browser
@@ -319,8 +311,6 @@ python gateway.py
 # Terminal 2 - Ingress
 python agents/ingress_agent.py
 
-# Terminal 3 - STT
-DEEPGRAM_API_KEY=your_key python agents/stt_agent.py
 
 # ... (repeat for each agent)
 ```
@@ -350,24 +340,13 @@ COACHING_MATRIX = {
 }
 ```
 
-## Acceptance Criteria
 
-✅ **In-helmet HUD updates reliably ~1-2s**
-✅ **Only shows Pace and Tension + short cue**
-✅ **Tension rises with fast speech, high pause_ratio, filler spikes**
-✅ **Tension falls after user follows calming cues**
-✅ **Warp terminal mirrors Quest values**
-✅ **No LLMs or Hume in codebase**
-✅ **No per-point timestamps stored**
-✅ **Only rolling buffers in memory + optional aggregates**
 
 ## Troubleshooting
 
 **Issue**: Quest mic not working
 **Fix**: Ensure HTTPS (or localhost exception) for `getUserMedia`
 
-**Issue**: Deepgram connection fails
-**Fix**: Check `DEEPGRAM_API_KEY` in `.env`
 
 **Issue**: Agents not communicating
 **Fix**: Verify all agents are running and check `docker-compose ps`
@@ -391,8 +370,7 @@ MIT License - CalHacks 2025
 
 ## Credits
 
-- **Fetch.ai**: uAgents framework
-- **Deepgram**: Streaming STT
+- **Groq**: uAgents framework
 - **Three.js**: WebXR rendering
 - **Rich**: Terminal UI
 
