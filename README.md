@@ -1,13 +1,13 @@
-# Recurte NeuroLens — Quest 3 WebXR HUD + Warp Dashboard
+# InterViewAR — Quest 3 WebXR HUD + Warp Dashboard
 
-**CalHacks Project**: Real-time speech coaching via Meta Quest 3 in-helmet HUD, powered by Fetch.ai uAgents and Deepgram STT.
+**CalHacks Project**: Empathy-driven VR interview coaching system that helps recruiters detect and respond to candidate stress signals in real time, powered by Groq Whisper + LLaMA, FastAPI,Chroma DB, and Meta Quest 3 WebXR. Shows the analysis in an interactive dashboard and gives the transcription and summary of the interview. 
 
 ## Overview
 
-Recurte NeuroLens provides **live, non-intrusive coaching feedback** during presentations or interviews through:
+Recurte NeuroLens provides **live, non-intrusive feedback** during presentations or interviews through:
 
-- **Quest 3 WebXR HUD**: Floating billboard showing Pace (WPM), Tension (0-1), and ≤12-word coaching cues
-- **Warp Terminal Mirror**: Beautiful terminal dashboard for judges/observers
+- **Quest 3 WebXR HUD**: Floating billboard showing Pace (WPM), Tension (0-1), names and ≤12-word coaching cues. display of pace, stress, and micro-feedback cues (“slow your tone,” “pause to reassure”)
+- **Interactive Dashboard:** Displays trends in stress levels, recovery rate, and interviewer response effectiveness
 - **Parallel Multi-Agent System**: Fetch.ai uAgents orchestrating STT, feature extraction, tension scoring, and rule-based coaching
 - **No LLMs, No Hume**: Pure rule-based system using ProsodyLite tension scoring
 
@@ -17,7 +17,7 @@ Recurte NeuroLens provides **live, non-intrusive coaching feedback** during pres
 Quest 3 Mic → Gateway (FastAPI/WebSocket) → uAgents Pipeline → HUD Updates
                                                  │
                                                  ├─ Ingress Agent
-                                                 ├─ STT Agent (Deepgram)
+                                                 ├─ STT Agent - Whisper
                                                  ├─ Feature Agent (60s rolling windows)
                                                  ├─ TriggerWord Agent (filler detection)
                                                  ├─ Tension Agent (ProsodyLite scorer)
@@ -387,7 +387,7 @@ COACHING_MATRIX = {
 
 ## License
 
-MIT License - CalHacks 2024
+MIT License - CalHacks 2025
 
 ## Credits
 
@@ -398,5 +398,5 @@ MIT License - CalHacks 2024
 
 ---
 
-**Built for CalHacks 2024**
-Recurte NeuroLens — Real-time speech coaching without leaving VR
+**Built for CalHacks 2025**
+InterViewAR — Real-time speech coaching without leaving VR
