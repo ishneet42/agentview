@@ -43,3 +43,8 @@ package-lock.json
 # Temp
 *.tmp
 *.temp
+.env
+config.py
+*.json
+*.key
+api_keys.txt
