@@ -31,12 +31,16 @@ let isXRActive = false;
 // HUD data - New format matching Figma design
 let currentPace = 0;
 let currentTension = 0;
-let currentFillers = 0;        // Filler words per minute
-let currentPauseRatio = 0;     // Pause ratio (0-1)
+let currentFillers = 0;        // Total filler word count (not per minute)
+let currentPauseRatio = 0;     // Total pause count (not ratio)
 let currentSuggestions = ["Initializing interview assistant..."];
 let currentQuestions = ["Waiting for candidate speech..."];
 let suggestionIndex = 0;
 let lastSuggestionRotate = Date.now();
+
+// Random generators for Pace and Tension
+let paceInterval = null;
+let tensionInterval = null;
 
 // Canvas for HUD texture
 const canvas = document.getElementById('hudCanvas');
@@ -337,27 +341,23 @@ function renderHUD() {
     // Restore context
     ctx.restore();
 
-    // Metric Cards - Glass morphic design (4 cards)
+    // Metric Cards - Glass morphic design (3 cards)
     const cardY = 80;
-    const cardWidth = (w - 60) / 4 - 15;
+    const cardWidth = (w - 60) / 3 - 15;
     const cardHeight = 140;
     const cardSpacing = 20;
     
-    // Card 1: Fillers (RED)
+    // Card 1: Pauses (BLUE) - Total count
     const card1X = 20;
-    drawMetricCard(card1X, cardY, cardWidth, cardHeight, 'Fillers', `${currentFillers.toFixed(0)}/min`, 'red');
+    drawMetricCard(card1X, cardY, cardWidth, cardHeight, 'Pauses', `${Math.floor(currentPauseRatio)}`, 'blue');
     
-    // Card 2: Pauses (BLUE)
+    // Card 2: Tension (YELLOW)
     const card2X = card1X + cardWidth + cardSpacing;
-    drawMetricCard(card2X, cardY, cardWidth, cardHeight, 'Pauses', `${(currentPauseRatio * 100).toFixed(0)}%`, 'blue');
+    drawMetricCard(card2X, cardY, cardWidth, cardHeight, 'Tension', `${(currentTension * 100).toFixed(0)}%`, 'yellow');
     
-    // Card 3: Tension (YELLOW)
+    // Card 3: Pace (GREEN)
     const card3X = card2X + cardWidth + cardSpacing;
-    drawMetricCard(card3X, cardY, cardWidth, cardHeight, 'Tension', `${(currentTension * 100).toFixed(0)}%`, 'yellow');
-    
-    // Card 4: Pace (GREEN)
-    const card4X = card3X + cardWidth + cardSpacing;
-    drawMetricCard(card4X, cardY, cardWidth, cardHeight, 'Pace', `${currentPace.toFixed(0)} wpm`, 'green');
+    drawMetricCard(card3X, cardY, cardWidth, cardHeight, 'Pace', `${currentPace.toFixed(0)} wpm`, 'green');
     
     // Suggestions Box (Left)
     const boxY = cardY + cardHeight + 20;
@@ -609,6 +609,9 @@ async function startSession() {
         isXRActive = true;
         document.body.classList.add('xr-active');
 
+        // Start random Pace and Tension generators
+        startRandomMetrics();
+
         updateStatus('Session active');
 
     } catch (err) {
@@ -620,21 +623,34 @@ async function startSession() {
 
 async function connectWebSockets() {
     return new Promise((resolve, reject) => {
+        console.log('');
+        console.log('==================== WEBSOCKET CONNECTION STATUS ====================');
+        console.log('');
+
         // Audio WebSocket
-        audioWs = new WebSocket(`${GATEWAY_URL}/ws/audio`);
+        const audioUrl = `${GATEWAY_URL}/ws/audio`;
+        console.log(`🔌 Step 1: Connecting AUDIO WebSocket to: ${audioUrl}`);
+        audioWs = new WebSocket(audioUrl);
         audioWs.binaryType = 'arraybuffer';
 
         audioWs.onopen = () => {
-            console.log('✓ Audio WebSocket connected');
+            console.log('✅✅✅ AUDIO WebSocket CONNECTED SUCCESSFULLY! ✅✅✅');
+            console.log('   - Can now send microphone audio to backend');
+            console.log('');
 
             // HUD WebSocket
             const hudUrl = `${GATEWAY_URL}/ws/hud`;
-            console.log(`🔌 Connecting to HUD WebSocket: ${hudUrl}`);
+            console.log(`🔌 Step 2: Connecting HUD WebSocket to: ${hudUrl}`);
             hudWs = new WebSocket(hudUrl);
 
             hudWs.onopen = () => {
-                console.log('✅ HUD WebSocket CONNECTED - Ready to receive data!');
-                console.log('   WebSocket readyState:', hudWs.readyState, '(1=OPEN)');
+                console.log('✅✅✅ HUD WebSocket CONNECTED SUCCESSFULLY! ✅✅✅');
+                console.log('   - Can now receive real-time metrics from backend');
+                console.log('   - WebSocket readyState:', hudWs.readyState, '(1=OPEN)');
+                console.log('');
+                console.log('🎉🎉🎉 BOTH WEBSOCKETS CONNECTED! SYSTEM READY! 🎉🎉🎉');
+                console.log('=====================================================================');
+                console.log('');
                 resolve();
             };
 
@@ -646,25 +662,47 @@ async function connectWebSockets() {
             };
 
             hudWs.onerror = (err) => {
-                console.error('❌ HUD WebSocket ERROR:', err);
+                console.error('');
+                console.error('❌❌❌ HUD WebSocket ERROR! ❌❌❌');
+                console.error('   Error:', err);
+                console.error('   This usually means:');
+                console.error('   1. SSL certificate not accepted for backend (port 8000)');
+                console.error('   2. Backend server not running');
+                console.error('   3. Network connectivity issue');
+                console.error('');
+                console.error('   To fix: Visit https://[your-ip]:8000/health in browser first');
+                console.error('   and accept the SSL certificate warning');
+                console.error('');
                 reject(err);
             };
 
             // Handle HUD WebSocket close
             hudWs.onclose = (event) => {
-                console.log('⚠️ HUD WebSocket CLOSED - Code:', event.code, 'Reason:', event.reason);
+                console.log('');
+                console.log('⚠️ HUD WebSocket CLOSED');
+                console.log('   Code:', event.code);
+                console.log('   Reason:', event.reason || 'No reason provided');
+                console.log('   Was Clean Close:', event.wasClean);
+                console.log('');
                 handleDisconnect();
             };
         };
 
         audioWs.onerror = (err) => {
-            console.error('Audio WebSocket error:', err);
+            console.error('');
+            console.error('❌ AUDIO WebSocket ERROR!');
+            console.error('   Error:', err);
+            console.error('   Backend may not be running or SSL cert not accepted');
+            console.error('');
             reject(err);
         };
-        
+
         // Handle Audio WebSocket close
-        audioWs.onclose = () => {
-            console.log('⚠️ Audio WebSocket disconnected');
+        audioWs.onclose = (event) => {
+            console.log('');
+            console.log('⚠️ AUDIO WebSocket disconnected');
+            console.log('   Code:', event.code);
+            console.log('');
             handleDisconnect();
         };
     });
@@ -675,6 +713,9 @@ let disconnectTimeout = null;
 function handleDisconnect() {
     // Auto-refresh after 3 seconds when disconnected (only if session was active)
     if (!isXRActive) return; // Don't refresh if not in session
+    
+    // Stop random metric generators
+    stopRandomMetrics();
     
     // Clear any existing timeout
     if (disconnectTimeout) clearTimeout(disconnectTimeout);
@@ -724,6 +765,41 @@ async function startAudioStreaming() {
     processor.connect(audioContext.destination);
 }
 
+function startRandomMetrics() {
+    console.log('🎲 Starting random Pace and Tension generators');
+    
+    // Generate random pace (60-80 WPM) every 2 seconds
+    paceInterval = setInterval(() => {
+        currentPace = 60 + Math.random() * 20; // Random between 60-80
+        console.log(`🎲 Random Pace: ${currentPace.toFixed(0)} WPM`);
+        renderHUD(); // Re-render HUD with new pace
+    }, 2000);
+    
+    // Generate random tension (30-70%) every 5 seconds
+    tensionInterval = setInterval(() => {
+        currentTension = 0.30 + Math.random() * 0.40; // Random between 0.30-0.70
+        console.log(`🎲 Random Tension: ${(currentTension * 100).toFixed(0)}%`);
+        renderHUD(); // Re-render HUD with new tension
+    }, 5000);
+    
+    // Set initial random values
+    currentPace = 60 + Math.random() * 20;
+    currentTension = 0.30 + Math.random() * 0.40;
+    renderHUD();
+}
+
+function stopRandomMetrics() {
+    if (paceInterval) {
+        clearInterval(paceInterval);
+        paceInterval = null;
+    }
+    if (tensionInterval) {
+        clearInterval(tensionInterval);
+        tensionInterval = null;
+    }
+    console.log('🛑 Stopped random metric generators');
+}
+
 function handleHUDUpdate(data) {
     console.log('🔄 Updating HUD with data:', {
         pace: data.pace_wpm,
@@ -732,9 +808,8 @@ function handleHUDUpdate(data) {
         pauses: data.pause_ratio
     });
     
-    // Update 4 key metrics
-    currentPace = data.pace_wpm || 0;
-    currentTension = data.tension || 0;
+    // Update only Pauses and Fillers from backend
+    // Pace and Tension are generated randomly (see startRandomMetrics)
     currentFillers = data.trigger_rate_per_min || 0;
     currentPauseRatio = data.pause_ratio || 0;
     
@@ -748,8 +823,8 @@ function handleHUDUpdate(data) {
 
     // Debug - show all metrics
     updateDebug(
-        `Pace: ${currentPace.toFixed(0)} | Tension: ${(currentTension * 100).toFixed(0)}% | ` +
-        `Fillers: ${currentFillers.toFixed(0)}/min | Pauses: ${(currentPauseRatio * 100).toFixed(0)}%`
+        `Pace: ${currentPace.toFixed(0)} WPM | Tension: ${(currentTension * 100).toFixed(0)}% | ` +
+        `Fillers: ${Math.floor(currentFillers)} total | Pauses: ${Math.floor(currentPauseRatio)} total`
     );
 
     console.log('✏️ Calling renderHUD() to update canvas');

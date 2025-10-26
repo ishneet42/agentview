@@ -1,5 +1,5 @@
 """
-FastAPI Gateway for Recurte NeuroLens
+FastAPI Gateway for InterViwe-AR
 Handles WebSocket connections from Quest 3 and coordinates uAgents
 """
 import asyncio
@@ -14,6 +14,7 @@ from datetime import datetime
 import logging
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
+from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from dotenv import load_dotenv
@@ -21,6 +22,8 @@ from dotenv import load_dotenv
 from storage import StorageManager
 from groq_stt import get_groq_stt
 from conversation_logger import ConversationLogger
+from interview_analyzer import get_analyzer
+from dashboard_generator import parse_conversations, generate_dashboard_html
 
 load_dotenv()
 
@@ -39,7 +42,7 @@ DEMO_MODE = os.getenv("DEMO_MODE", "true").lower() == "true"
 STARTUP_TIME = time.time()
 
 app = FastAPI(
-    title="Recurte NeuroLens Gateway",
+    title="InterViwe-AR Gateway",
     description="Real-time speech coaching system for Meta Quest 3",
     version="1.0.0"
 )
@@ -67,6 +70,17 @@ app.add_middleware(
 # Global state
 active_sessions: Dict[str, dict] = {}
 hud_subscribers: Set[WebSocket] = set()
+
+# Shared real-time metrics state (updated by audio processor, read by HUD updater)
+realtime_metrics = {
+    "pace_wpm": 0,
+    "tension": 0.5,
+    "trigger_rate_per_min": 0,  # Now stores total filler count
+    "pause_ratio": 0,  # Now stores total pause count
+    "suggestions": ["Waiting for speech..."],
+    "next_questions": ["Start speaking to begin analysis."]
+}
+realtime_metrics_lock = asyncio.Lock()  # Thread-safe access
 
 # Queues with size limits to prevent memory leaks
 # Audio: ~2 seconds at 50ms chunks = 40 frames, use 100 for safety
@@ -256,6 +270,41 @@ async def demo_data_generator():
             await asyncio.sleep(1)
 
 
+async def realtime_hud_updater():
+    """
+    Periodic HUD updater for real-time mode
+    Sends HUD updates every 1.5 seconds using shared realtime_metrics state
+    Works exactly like demo mode but uses real data from Groq processing
+    """
+    logger.info("🚀 Real-time HUD updater task STARTED")
+    await asyncio.sleep(2)  # Wait for startup
+
+    iteration = 0
+    while True:
+        try:
+            # Read current metrics from shared state (thread-safe)
+            async with realtime_metrics_lock:
+                hud_data = {
+                    "pace_wpm": realtime_metrics["pace_wpm"],
+                    "tension": realtime_metrics["tension"],
+                    "trigger_rate_per_min": realtime_metrics["trigger_rate_per_min"],
+                    "pause_ratio": realtime_metrics["pause_ratio"],
+                    "suggestions": realtime_metrics["suggestions"],
+                    "next_questions": realtime_metrics["next_questions"]
+                }
+
+            # Send to HUD queue (just like demo mode!)
+            logger.info(f"📤 Real-time HUD updater sending data (iteration {iteration}): Pace={hud_data['pace_wpm']:.0f}, Tension={hud_data['tension']:.2f}")
+            await hud_data_queue.put(hud_data)
+
+            iteration += 1
+            await asyncio.sleep(1.5)  # Update every 1.5s - SAME AS DEMO MODE!
+
+        except Exception as e:
+            logger.error(f"✗ Real-time HUD updater error: {e}")
+            await asyncio.sleep(1)
+
+
 async def real_time_audio_processor():
     """
     Process real audio using Groq Whisper for ultra-fast transcription
@@ -280,6 +329,9 @@ async def real_time_audio_processor():
     last_suggestions = ["Monitor candidate responses."]  # Cache last suggestions
     last_questions = ["Tell me more about that."]  # Cache last questions
     cumulative_speaking_time = 0.0  # Track actual speaking duration (not pauses)
+    total_filler_count = 0  # Total count of filler words (not per minute)
+    total_pause_count = 0  # Total count of pauses (not ratio)
+    last_utterance_time = time.time()  # Track time between utterances for pause detection
     
     # Simplified feature tracking
     current_metrics = {
@@ -293,10 +345,10 @@ async def real_time_audio_processor():
     
     while True:
         try:
-            # Get audio from queue
+            # Get audio from queue (periodic HUD updater handles continuous updates)
             audio_chunk = await audio_queue.get()
             pcm_data = audio_chunk["audio_data"]
-            
+
             # Process with Groq Whisper (ultra-fast!)
             result = await groq_stt.process_chunk(pcm_data)
             
@@ -305,14 +357,32 @@ async def real_time_audio_processor():
                 word_count = result["word_count"]
                 audio_duration = result.get("duration", 0)  # Get actual audio duration
                 current_time = time.time()
-                
+
+                # Enhanced logging - Show transcription immediately
+                logger.info(f"\n{'='*80}")
+                logger.info(f"🎤 GROQ WHISPER TRANSCRIPTION:")
+                logger.info(f"   Text: '{text}'")
+                logger.info(f"   Word Count: {word_count}")
+                logger.info(f"   Duration: {audio_duration:.2f}s")
+                logger.info(f"{'='*80}")
+
+                # Detect pause (gap > 2 seconds between utterances)
+                # Skip pause detection for first utterance
+                time_since_last_utterance = current_time - last_utterance_time
+                if time_since_last_utterance > 2.0 and len(conversation_history) > 0:
+                    total_pause_count += 1
+                    logger.info(f"⏸️  Pause detected ({time_since_last_utterance:.1f}s gap) - Total pauses: {total_pause_count}")
+                elif len(conversation_history) == 0:
+                    logger.info(f"✅ First utterance - no pause detection (gap was {time_since_last_utterance:.1f}s)")
+                last_utterance_time = current_time
+
                 # Track cumulative speaking time (not pauses)
                 cumulative_speaking_time += audio_duration
-                
+
                 # Add to conversation history
                 conversation_history.append(text)
                 all_words.extend(text.split())
-                
+
                 # Log the utterance with timestamp
                 conversation_logger.add_utterance(
                     text=text,
@@ -335,22 +405,36 @@ async def real_time_audio_processor():
                 else:
                     current_metrics["pace_wpm"] = 0
                 
-                # Detect filler words in FULL conversation
-                full_text = " ".join(conversation_history)
+                # Detect filler words in current utterance and add to total count
                 fillers = ["um", "uh", "like", "you know", "sort of", "kind of"]
-                total_fillers = sum(full_text.lower().count(f) for f in fillers)
-                if total_time > 0:
-                    current_metrics["trigger_rate_per_min"] = (total_fillers / total_time) * 60
-                
+                fillers_in_utterance = sum(text.lower().count(f) for f in fillers)
+                total_filler_count += fillers_in_utterance
+
+                # Store total count instead of per-minute rate
+                current_metrics["trigger_rate_per_min"] = total_filler_count  # Now storing total count
+                current_metrics["pause_ratio"] = total_pause_count  # Now storing total pause count
+
+                # Get full conversation text for AI suggestions
+                full_text = " ".join(conversation_history)
+
                 # Calculate tension from overall performance
                 ideal_pace = 130
                 pace_deviation = abs(current_metrics["pace_wpm"] - ideal_pace) / ideal_pace
                 tension = 0.3 + (pace_deviation * 0.5)
                 tension += (current_metrics["trigger_rate_per_min"] / 20) * 0.2
                 current_metrics["tension"] = max(0.0, min(1.0, tension))
-                
-                # Generate suggestions only if 5+ seconds since last suggestion
-                if current_time - last_ai_suggestion >= 5.0:
+
+                # Log calculated metrics
+                logger.info(f"\n📊 CALCULATED METRICS:")
+                logger.info(f"   Pace: {current_metrics['pace_wpm']:.1f} WPM (target: 130)")
+                logger.info(f"   Tension: {current_metrics['tension']:.2f} (0-1 scale)")
+                logger.info(f"   Total Fillers: {int(current_metrics['trigger_rate_per_min'])} (um, uh, like, etc.)")
+                logger.info(f"   Total Pauses: {int(current_metrics['pause_ratio'])} (gaps > 2s)")
+                logger.info(f"   Total Words: {len(all_words)}")
+                logger.info(f"   Speaking Time: {cumulative_speaking_time:.1f}s")
+
+                # Generate suggestions only if 1.5+ seconds since last suggestion
+                if current_time - last_ai_suggestion >= 1.5:
                     ai_response = await generate_groq_suggestions_and_questions(
                         current_metrics["pace_wpm"],
                         current_metrics["tension"],
@@ -363,31 +447,42 @@ async def real_time_audio_processor():
                     # Cache and log AI suggestions
                     last_suggestions = ai_response.get("suggestions", ["Monitor candidate responses."])
                     last_questions = ai_response.get("next_questions", ["Tell me more about that."])
-                    
+
+                    # Enhanced logging - Show AI suggestions and questions
+                    logger.info(f"\n🤖 GROQ LLAMA AI GENERATED:")
+                    logger.info(f"   💡 Suggestions:")
+                    for i, suggestion in enumerate(last_suggestions, 1):
+                        logger.info(f"      {i}. {suggestion}")
+                    logger.info(f"   ❓ Next Questions:")
+                    for i, question in enumerate(last_questions, 1):
+                        logger.info(f"      {i}. {question}")
+                    logger.info(f"   ⏱️  Next AI update in 1.5 seconds")
+
                     if last_suggestions and last_questions:
                         conversation_logger.add_ai_suggestion(
                             suggestion=last_suggestions[0],
                             question=last_questions[0],
                             timestamp=current_time
                         )
-                    
+
                     last_ai_suggestion = current_time
-                    logger.info(f"✓ AI suggestion generated (next in 5s)")
                 
                 # Use cached suggestions (either new or last ones)
                 suggestions = last_suggestions
                 questions = last_questions
-                
-                # Send to HUD with new format
-                hud_data = {
-                    "pace_wpm": current_metrics["pace_wpm"],
-                    "tension": current_metrics["tension"],
-                    "trigger_rate_per_min": current_metrics["trigger_rate_per_min"],
-                    "pause_ratio": current_metrics["pause_ratio"],
-                    "suggestions": suggestions,
-                    "next_questions": questions
-                }
-                await hud_data_queue.put(hud_data)
+
+                # Update shared realtime_metrics state (thread-safe)
+                # The periodic HUD updater will read this and send to queue every 1.5s
+                async with realtime_metrics_lock:
+                    realtime_metrics["pace_wpm"] = current_metrics["pace_wpm"]
+                    realtime_metrics["tension"] = current_metrics["tension"]
+                    realtime_metrics["trigger_rate_per_min"] = current_metrics["trigger_rate_per_min"]
+                    realtime_metrics["pause_ratio"] = current_metrics["pause_ratio"]
+                    realtime_metrics["suggestions"] = suggestions
+                    realtime_metrics["next_questions"] = questions
+
+                logger.info(f"\n✅ SHARED STATE UPDATED (HUD will auto-update every 1.5s)")
+                logger.info(f"{'='*80}\n")
                 
                 # Log metrics snapshot periodically (every 10 seconds)
                 if current_time - last_update >= 10:
@@ -397,9 +492,7 @@ async def real_time_audio_processor():
                 if current_time - last_backup >= 120:
                     conversation_logger.save_backup()
                     last_backup = current_time
-                
-                logger.info(f"✓ Transcribed: '{text[:50]}...' | Pace: {current_metrics['pace_wpm']:.0f} WPM | Fillers: {current_metrics['trigger_rate_per_min']:.0f}/min")
-                
+
                 last_update = current_time
                 
         except Exception as e:
@@ -423,7 +516,9 @@ async def startup_event():
     else:
         logger.info("🎤 Creating real-time audio processor task...")
         asyncio.create_task(real_time_audio_processor())
-        logger.info("✓ Gateway started with REAL-TIME MODE - using Groq Whisper STT")
+        logger.info("📤 Creating real-time HUD updater task...")
+        asyncio.create_task(realtime_hud_updater())
+        logger.info("✓ Gateway started with REAL-TIME MODE - using Groq Whisper STT + periodic HUD updates")
 
     logger.info("✅ All background tasks created")
 
@@ -444,7 +539,7 @@ async def shutdown_event():
 @app.get("/")
 async def root():
     return {
-        "service": "Recurte NeuroLens Gateway",
+        "service": "InterViwe-AR Gateway",
         "version": "1.0.0",
         "active_sessions": len(active_sessions),
         "hud_subscribers": len(hud_subscribers),
@@ -462,7 +557,7 @@ async def health_check():
     
     return {
         "status": "healthy",
-        "service": "Recurte NeuroLens Gateway",
+        "service": "InterViwe-AR Gateway",
         "version": "1.0.0",
         "uptime_seconds": round(uptime, 2),
         "demo_mode": DEMO_MODE,
@@ -626,14 +721,226 @@ async def save_conversation():
     }
 
 
+@app.post("/conversation/analyze")
+async def analyze_current_conversation():
+    """Analyze current conversation with Claude AI and generate detailed report"""
+    if not conversation_logger.current_session:
+        raise HTTPException(status_code=404, detail="No active conversation to analyze")
+    
+    logger.info("🧠 Starting Claude AI analysis of current conversation...")
+    
+    # Get current conversation data
+    conversation_data = conversation_logger.current_session
+    
+    # Analyze with Claude
+    analyzer = get_analyzer()
+    analysis = await analyzer.analyze_conversation(conversation_data)
+    
+    if "error" in analysis:
+        raise HTTPException(status_code=500, detail=analysis["message"])
+    
+    logger.info("✅ Analysis complete")
+    
+    return {
+        "status": "analyzed",
+        "session_id": analysis.get("session_id"),
+        "analysis": analysis,
+        "report_url": f"/conversation/report/{analysis.get('session_id')}"
+    }
+
+
+@app.get("/conversation/analyze/latest")
+async def analyze_latest_conversation():
+    """Analyze the most recent saved conversation"""
+    import glob
+    
+    # Find latest conversation file
+    conversation_files = glob.glob(str(conversation_logger.logs_dir / "backup_*.json"))
+    if not conversation_files:
+        raise HTTPException(status_code=404, detail="No saved conversations found")
+    
+    latest_file = max(conversation_files, key=os.path.getmtime)
+    
+    logger.info(f"🧠 Analyzing latest conversation: {os.path.basename(latest_file)}")
+    
+    # Load conversation data
+    with open(latest_file, 'r') as f:
+        conversation_data = json.load(f)
+    
+    # Analyze with Claude
+    analyzer = get_analyzer()
+    analysis = await analyzer.analyze_conversation(conversation_data)
+    
+    if "error" in analysis:
+        raise HTTPException(status_code=500, detail=analysis["message"])
+    
+    logger.info("✅ Analysis complete")
+    
+    # Save analysis to file
+    analysis_file = latest_file.replace(".json", "_analysis.json")
+    with open(analysis_file, 'w') as f:
+        json.dump(analysis, f, indent=2)
+    
+    logger.info(f"💾 Analysis saved to {os.path.basename(analysis_file)}")
+    
+    return {
+        "status": "analyzed",
+        "session_id": analysis.get("session_id"),
+        "analysis": analysis,
+        "report_url": f"/conversation/report/{analysis.get('session_id')}",
+        "analysis_file": analysis_file
+    }
+
+
+@app.get("/conversation/analyze/session/{session_id}", response_class=HTMLResponse)
+async def analyze_session_quick(session_id: str):
+    """Quick analysis with suggestions, questions, and summary for a specific session"""
+    import glob
+    
+    logger.info(f"🧠 Analyzing session: {session_id}")
+    
+    # Find conversation file for this session
+    conversation_files = glob.glob(str(conversation_logger.logs_dir / f"*{session_id}*.json"))
+    conversation_files = [f for f in conversation_files if not f.endswith('_analysis.json')]
+    
+    if not conversation_files:
+        return HTMLResponse(
+            content=generate_error_html("Session Not Found", f"No conversation found for session {session_id}"),
+            status_code=404
+        )
+    
+    conversation_file = conversation_files[0]
+    
+    # Load conversation data
+    with open(conversation_file, 'r') as f:
+        conversation_data = json.load(f)
+    
+    # Extract data
+    transcript = conversation_data.get('transcript', [])
+    ai_suggestions = conversation_data.get('ai_suggestions', [])
+    
+    # Build conversation summary
+    conversation_summary = []
+    for utt in transcript:
+        time_offset = utt.get('time_offset', 0)
+        minutes = int(time_offset // 60)
+        seconds = int(time_offset % 60)
+        timestamp = f"{minutes}:{seconds:02d}"
+        text = utt.get('text', '')
+        conversation_summary.append(f"[{timestamp}] {text}")
+    
+    # Get latest suggestions and questions
+    latest_suggestions = []
+    latest_questions = []
+    
+    if ai_suggestions:
+        # Group by unique suggestions
+        unique_suggestions = {}
+        unique_questions = {}
+        
+        for sug in ai_suggestions:
+            suggestion_text = sug.get('suggestion', '')
+            question_text = sug.get('next_question', '')
+            
+            if suggestion_text and suggestion_text not in unique_suggestions:
+                unique_suggestions[suggestion_text] = True
+                latest_suggestions.append(suggestion_text)
+            
+            if question_text and question_text not in unique_questions:
+                unique_questions[question_text] = True
+                latest_questions.append(question_text)
+    
+    # Calculate stats
+    total_words = sum(utt.get('word_count', 0) for utt in transcript)
+    utterance_count = len(transcript)
+    duration_seconds = int(transcript[-1].get('time_offset', 0)) if transcript else 0
+    duration = f"{duration_seconds // 60}:{duration_seconds % 60:02d}"
+    
+    # Extract tension metrics
+    metrics_history = conversation_data.get('metrics_history', [])
+    avg_tension = 0
+    if metrics_history:
+        tensions = [m.get('metrics', {}).get('tension', 0) for m in metrics_history]
+        avg_tension = sum(tensions) / len(tensions) if tensions else 0
+    
+    # Generate intelligent summary
+    summary = generate_session_summary(
+        transcript=transcript,
+        avg_tension=avg_tension,
+        suggestions=latest_suggestions[:3],
+        total_words=total_words,
+        duration_seconds=duration_seconds
+    )
+    
+    # Generate HTML
+    html = generate_quick_analysis_html(
+        session_id=session_id,
+        suggestions=latest_suggestions[:5],  # Top 5
+        questions=latest_questions[:5],  # Top 5
+        conversation_summary=conversation_summary,
+        stats={
+            'total_words': total_words,
+            'utterances': utterance_count,
+            'duration': duration
+        },
+        summary=summary
+    )
+    
+    logger.info(f"✅ Quick analysis generated for {session_id}")
+    
+    return HTMLResponse(content=html)
+
+
+@app.get("/conversation/report/{session_id}", response_class=HTMLResponse)
+async def get_analysis_report(session_id: str):
+    """Generate beautiful HTML report for analyzed conversation"""
+    import glob
+    import markdown
+    
+    # Find analysis file
+    analysis_files = glob.glob(str(conversation_logger.logs_dir / f"*{session_id}*_analysis.json"))
+    if not analysis_files:
+        return HTMLResponse(
+            content=generate_error_html("Analysis not found", "No analysis available for this session. Run /conversation/analyze/latest first."),
+            status_code=404
+        )
+    
+    # Load analysis
+    with open(analysis_files[0], 'r') as f:
+        analysis = json.load(f)
+    
+    # Generate beautiful HTML report
+    html = generate_analysis_html(analysis)
+    
+    return HTMLResponse(content=html)
+
+
+@app.get("/dashboard", response_class=HTMLResponse)
+async def get_dashboard():
+    """Generate beautiful dashboard with all interview sessions and metrics"""
+    logger.info("📊 Generating dashboard...")
+    
+    # Parse all conversations
+    conversations = parse_conversations(str(conversation_logger.logs_dir))
+    
+    # Generate HTML
+    html = generate_dashboard_html(conversations)
+    
+    logger.info(f"✅ Dashboard generated with {len(conversations)} sessions")
+    
+    return HTMLResponse(content=html)
+
+
 @app.websocket("/ws/audio")
 async def websocket_audio(websocket: WebSocket):
     """
     Receive audio frames from Quest 3 microphone
     Expected: 16kHz PCM or Opus frames
     """
+    client_ip = websocket.client.host if websocket.client else "unknown"
+    logger.info(f"🔌 AUDIO WebSocket connection attempt from {client_ip}")
     await websocket.accept()
-    logger.info("✓ Quest 3 audio stream connected")
+    logger.info(f"✅ AUDIO WebSocket CONNECTED from {client_ip}")
 
     try:
         while True:
@@ -648,9 +955,9 @@ async def websocket_audio(websocket: WebSocket):
             })
 
     except WebSocketDisconnect:
-        logger.info("✗ Quest 3 audio stream disconnected")
+        logger.info(f"✗ AUDIO WebSocket disconnected from {client_ip}")
     except Exception as e:
-        logger.error(f"✗ Audio WebSocket error: {e}")
+        logger.error(f"✗ AUDIO WebSocket error from {client_ip}: {e}")
         await websocket.close()
 
 
@@ -660,10 +967,17 @@ async def websocket_hud(websocket: WebSocket):
     Send HUD updates to Quest 3 display
     Sends compact JSON every 1-2 seconds
     """
-    logger.info(f"🔌 New HUD WebSocket connection attempt from {websocket.client}")
-    await websocket.accept()
-    hud_subscribers.add(websocket)
-    logger.info(f"✅ HUD subscriber connected! Total subscribers: {len(hud_subscribers)}")
+    client_ip = websocket.client.host if websocket.client else "unknown"
+    logger.info(f"🔌 HUD WebSocket connection attempt from {client_ip}")
+
+    try:
+        await websocket.accept()
+        hud_subscribers.add(websocket)
+        logger.info(f"✅✅✅ HUD WebSocket CONNECTED from {client_ip}! Total subscribers: {len(hud_subscribers)} ✅✅✅")
+        logger.info(f"📊 HUD will now receive real-time metric updates every 1.5 seconds!")
+    except Exception as e:
+        logger.error(f"❌ Failed to accept HUD WebSocket from {client_ip}: {e}")
+        return
 
     try:
         while True:
@@ -672,9 +986,9 @@ async def websocket_hud(websocket: WebSocket):
 
     except WebSocketDisconnect:
         hud_subscribers.discard(websocket)
-        logger.info(f"✗ HUD subscriber disconnected ({len(hud_subscribers)} remaining)")
+        logger.info(f"✗ HUD WebSocket disconnected from {client_ip} ({len(hud_subscribers)} subscribers remaining)")
     except Exception as e:
-        logger.error(f"✗ HUD WebSocket error: {e}", exc_info=True)
+        logger.error(f"✗ HUD WebSocket error from {client_ip}: {e}", exc_info=True)
         hud_subscribers.discard(websocket)
 
 
@@ -702,7 +1016,7 @@ async def hud_broadcaster():
             message = json.dumps(hud_data)
 
             # Debug: Log what we're broadcasting
-            logger.info(f"📡 Broadcasting to {len(hud_subscribers)} subscribers: Pace={hud_data.get('pace_wpm', 0)}, Tension={hud_data.get('tension', 0)}, Fillers={hud_data.get('trigger_rate_per_min', 0)}")
+            logger.info(f"📡 Broadcasting to {len(hud_subscribers)} subscribers: Pace={hud_data.get('pace_wpm', 0):.0f} WPM, Tension={hud_data.get('tension', 0):.2f}, Fillers={int(hud_data.get('trigger_rate_per_min', 0))}, Pauses={int(hud_data.get('pause_ratio', 0))}")
 
             if len(hud_subscribers) == 0:
                 logger.warning("⚠️ NO SUBSCRIBERS - Data ready but no clients connected to receive it!")
@@ -808,6 +1122,811 @@ async def get_audio_frame():
         return frame
     except asyncio.TimeoutError:
         return None
+
+
+def generate_analysis_html(analysis: Dict) -> str:
+    """Generate beautiful HTML report from Claude analysis"""
+    
+    import markdown
+    
+    session_id = analysis.get("session_id", "unknown")
+    analyzed_at = analysis.get("analyzed_at", "")
+    analysis_text = analysis.get("analysis_text", "")
+    scores = analysis.get("scores", {})
+    metadata = analysis.get("metadata", {})
+    
+    # Convert markdown to HTML
+    analysis_html = markdown.markdown(analysis_text, extensions=['extra', 'codehilite'])
+    
+    # Calculate overall score color
+    overall_score = scores.get("overall", 0)
+    score_color = "#10b981" if overall_score >= 35 else ("#f59e0b" if overall_score >= 25 else "#ef4444")
+    
+    html = f"""
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interview Analysis Report - {session_id}</title>
+    <style>
+        * {{
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }}
+        
+        body {{
+            font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #3b82f6 0%, #1e40af 100%);
+            min-height: 100vh;
+            padding: 40px 20px;
+            line-height: 1.6;
+            color: #1f2937;
+        }}
+        
+        .container {{
+            max-width: 1000px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 24px;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+            overflow: hidden;
+        }}
+        
+        .header {{
+            background: linear-gradient(135deg, #3b82f6 0%, #1e40af 100%);
+            color: white;
+            padding: 60px 40px;
+            text-align: center;
+        }}
+        
+        .header h1 {{
+            font-size: 42px;
+            font-weight: 700;
+            margin-bottom: 12px;
+            letter-spacing: -0.5px;
+        }}
+        
+        .header .subtitle {{
+            font-size: 18px;
+            opacity: 0.9;
+            font-weight: 500;
+        }}
+        
+        .header .session-info {{
+            margin-top: 20px;
+            padding-top: 20px;
+            border-top: 1px solid rgba(255, 255, 255, 0.2);
+            font-size: 14px;
+            opacity: 0.8;
+        }}
+        
+        .score-card {{
+            background: linear-gradient(135deg, {score_color}20 0%, {score_color}10 100%);
+            border-left: 4px solid {score_color};
+            padding: 30px;
+            margin: 40px;
+            border-radius: 12px;
+        }}
+        
+        .score-big {{
+            font-size: 72px;
+            font-weight: 800;
+            color: {score_color};
+            text-align: center;
+            margin-bottom: 10px;
+        }}
+        
+        .score-label {{
+            text-align: center;
+            color: #6b7280;
+            font-size: 16px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }}
+        
+        .content {{
+            padding: 40px;
+        }}
+        
+        .content h2 {{
+            color: #111827;
+            font-size: 28px;
+            font-weight: 700;
+            margin-top: 40px;
+            margin-bottom: 20px;
+            padding-bottom: 12px;
+            border-bottom: 3px solid #3b82f6;
+        }}
+        
+        .content h3 {{
+            color: #374151;
+            font-size: 20px;
+            font-weight: 600;
+            margin-top: 24px;
+            margin-bottom: 12px;
+        }}
+        
+        .content p {{
+            margin-bottom: 16px;
+            color: #4b5563;
+            font-size: 16px;
+        }}
+        
+        .content ul {{
+            margin-left: 24px;
+            margin-bottom: 20px;
+        }}
+        
+        .content li {{
+            margin-bottom: 12px;
+            color: #4b5563;
+            font-size: 16px;
+            line-height: 1.7;
+        }}
+        
+        .content strong {{
+            color: #111827;
+            font-weight: 600;
+        }}
+        
+        .content em {{
+            color: #6b7280;
+            font-style: italic;
+        }}
+        
+        .content code {{
+            background: #f3f4f6;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: 'SF Mono', Monaco, monospace;
+            font-size: 14px;
+            color: #ef4444;
+        }}
+        
+        .content blockquote {{
+            border-left: 4px solid #3b82f6;
+            padding-left: 20px;
+            margin: 20px 0;
+            color: #6b7280;
+            font-style: italic;
+        }}
+        
+        .metadata {{
+            background: #f9fafb;
+            padding: 24px;
+            margin: 40px;
+            border-radius: 12px;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+        }}
+        
+        .metadata-item {{
+            text-align: center;
+        }}
+        
+        .metadata-label {{
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #9ca3af;
+            font-weight: 600;
+            margin-bottom: 8px;
+        }}
+        
+        .metadata-value {{
+            font-size: 24px;
+            font-weight: 700;
+            color: #111827;
+        }}
+        
+        .footer {{
+            background: #f9fafb;
+            padding: 30px;
+            text-align: center;
+            color: #6b7280;
+            font-size: 14px;
+        }}
+        
+        .print-button {{
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 12px 32px;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            margin: 20px;
+            transition: all 0.2s;
+        }}
+        
+        .print-button:hover {{
+            background: #5a67d8;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+        }}
+        
+        @media print {{
+            body {{
+                background: white;
+                padding: 0;
+            }}
+            .container {{
+                box-shadow: none;
+            }}
+            .print-button {{
+                display: none;
+            }}
+        }}
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🎯 Interview Analysis Report</h1>
+            <div class="subtitle">AI-Powered Performance Review</div>
+            <div class="session-info">
+                Session: {session_id}<br>
+                Analyzed: {datetime.fromisoformat(analyzed_at).strftime('%B %d, %Y at %I:%M %p') if analyzed_at else 'N/A'}
+            </div>
+        </div>
+        
+        <div class="score-card">
+            <div class="score-big">{overall_score}/50</div>
+            <div class="score-label">Overall Performance Score</div>
+        </div>
+        
+        <div class="metadata">
+            <div class="metadata-item">
+                <div class="metadata-label">Utterances</div>
+                <div class="metadata-value">{metadata.get('utterance_count', 0)}</div>
+            </div>
+            <div class="metadata-item">
+                <div class="metadata-label">Total Words</div>
+                <div class="metadata-value">{metadata.get('total_words', 0)}</div>
+            </div>
+            <div class="metadata-item">
+                <div class="metadata-label">Duration</div>
+                <div class="metadata-value">{metadata.get('duration', '0:00')}</div>
+            </div>
+        </div>
+        
+        <div class="content">
+            {analysis_html}
+        </div>
+        
+        <div class="footer">
+            <button class="print-button" onclick="window.print()">📄 Print Report</button>
+            <p>Generated by InterViwe-AR AI • Powered by Claude 3.7 Sonnet</p>
+            <p style="margin-top: 10px; font-size: 12px;">
+                This analysis is AI-generated and should be used as guidance only.
+            </p>
+        </div>
+    </div>
+</body>
+</html>
+"""
+    
+    return html
+
+
+def generate_session_summary(transcript: list, avg_tension: float, suggestions: list, total_words: int, duration_seconds: int) -> str:
+    """Generate an intelligent summary of the session"""
+    
+    # Analyze tension level
+    tension_pct = int(avg_tension * 100)
+    if tension_pct < 40:
+        tension_desc = "relaxed and composed"
+        tension_emoji = "😌"
+    elif tension_pct < 60:
+        tension_desc = "moderately engaged with balanced energy"
+        tension_emoji = "🎯"
+    else:
+        tension_desc = "highly engaged with notable stress indicators"
+        tension_emoji = "😰"
+    
+    # Analyze duration
+    duration_min = duration_seconds // 60
+    if duration_min < 2:
+        duration_desc = "brief"
+    elif duration_min < 10:
+        duration_desc = "moderate-length"
+    else:
+        duration_desc = "extended"
+    
+    # Get conversation topics/themes (simple keyword extraction)
+    all_text = " ".join([utt.get('text', '') for utt in transcript]).lower()
+    
+    # Common interview themes
+    themes = []
+    if any(word in all_text for word in ['problem', 'solve', 'challenge', 'issue']):
+        themes.append("problem-solving")
+    if any(word in all_text for word in ['team', 'collaborate', 'together', 'group']):
+        themes.append("teamwork")
+    if any(word in all_text for word in ['project', 'build', 'develop', 'create']):
+        themes.append("project work")
+    if any(word in all_text for word in ['stress', 'pressure', 'deadline', 'urgent']):
+        themes.append("handling pressure")
+    if any(word in all_text for word in ['learn', 'improve', 'growth', 'develop']):
+        themes.append("learning & growth")
+    
+    theme_text = ", ".join(themes) if themes else "general discussion"
+    
+    # Incorporate AI suggestions
+    suggestion_text = ""
+    if suggestions:
+        if len(suggestions) == 1:
+            suggestion_text = f" The AI coach suggested to {suggestions[0].lower()}."
+        else:
+            suggestion_text = f" Key coaching points included: {suggestions[0].lower()} and {suggestions[1].lower()}."
+    
+    # Build summary
+    summary = f"{tension_emoji} This {duration_desc} session covered {theme_text} over {duration_min} minutes with {total_words} words exchanged. "
+    summary += f"The speaker appeared {tension_desc} throughout (tension: {tension_pct}%)."
+    summary += suggestion_text
+    
+    return summary
+
+
+def generate_quick_analysis_html(session_id: str, suggestions: list, questions: list, conversation_summary: list, stats: dict, summary: str = "") -> str:
+    """Generate quick analysis HTML with suggestions, questions, and summary"""
+    
+    # Format suggestions
+    suggestions_html = ""
+    if suggestions:
+        for i, sug in enumerate(suggestions, 1):
+            suggestions_html += f"""
+            <div class="suggestion-item">
+                <div class="suggestion-number">{i}</div>
+                <div class="suggestion-text">{sug}</div>
+            </div>
+            """
+    else:
+        suggestions_html = "<p class='empty-message'>No AI suggestions generated for this session.</p>"
+    
+    # Format questions
+    questions_html = ""
+    if questions:
+        for i, q in enumerate(questions, 1):
+            questions_html += f"""
+            <div class="question-item">
+                <div class="question-number">{i}</div>
+                <div class="question-text">{q}</div>
+            </div>
+            """
+    else:
+        questions_html = "<p class='empty-message'>No follow-up questions generated for this session.</p>"
+    
+    # Format conversation
+    conversation_html = ""
+    for line in conversation_summary:
+        conversation_html += f"<div class='transcript-line'>{line}</div>\n"
+    
+    if not conversation_html:
+        conversation_html = "<p class='empty-message'>No conversation recorded for this session.</p>"
+    
+    html = f"""
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Session Analysis - {session_id}</title>
+    <style>
+        * {{
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }}
+        
+        body {{
+            font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #3b82f6 0%, #1e40af 100%);
+            min-height: 100vh;
+            padding: 40px 20px;
+            color: #1f2937;
+        }}
+        
+        .container {{
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 24px;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+            overflow: hidden;
+        }}
+        
+        .header {{
+            background: linear-gradient(135deg, #3b82f6 0%, #1e40af 100%);
+            color: white;
+            padding: 48px 40px;
+            text-align: center;
+        }}
+        
+        .header h1 {{
+            font-size: 36px;
+            font-weight: 700;
+            margin-bottom: 12px;
+        }}
+        
+        .header .session-id {{
+            font-family: 'SF Mono', Monaco, monospace;
+            font-size: 14px;
+            opacity: 0.9;
+            background: rgba(255, 255, 255, 0.2);
+            padding: 8px 16px;
+            border-radius: 8px;
+            display: inline-block;
+            margin-top: 8px;
+        }}
+        
+        .stats-bar {{
+            display: flex;
+            justify-content: space-around;
+            padding: 24px;
+            background: #f9fafb;
+            border-bottom: 1px solid #e5e7eb;
+        }}
+        
+        .stat {{
+            text-align: center;
+        }}
+        
+        .stat-value {{
+            font-size: 28px;
+            font-weight: 700;
+            color: #111827;
+        }}
+        
+        .stat-label {{
+            font-size: 12px;
+            color: #6b7280;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-top: 4px;
+            font-weight: 600;
+        }}
+        
+        .content {{
+            padding: 40px;
+        }}
+        
+        .section {{
+            margin-bottom: 48px;
+        }}
+        
+        .section-header {{
+            display: flex;
+            align-items: center;
+            margin-bottom: 24px;
+            padding-bottom: 12px;
+            border-bottom: 3px solid #3b82f6;
+        }}
+        
+        .section-icon {{
+            font-size: 32px;
+            margin-right: 12px;
+        }}
+        
+        .section-title {{
+            font-size: 24px;
+            font-weight: 700;
+            color: #111827;
+        }}
+        
+        .suggestion-item, .question-item {{
+            display: flex;
+            align-items: flex-start;
+            padding: 16px;
+            margin-bottom: 12px;
+            background: #f9fafb;
+            border-radius: 12px;
+            border-left: 4px solid #3b82f6;
+            transition: all 0.2s;
+        }}
+        
+        .suggestion-item:hover, .question-item:hover {{
+            background: #f3f4f6;
+            transform: translateX(4px);
+        }}
+        
+        .suggestion-number, .question-number {{
+            background: linear-gradient(135deg, #3b82f6 0%, #1e40af 100%);
+            color: white;
+            width: 32px;
+            height: 32px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 14px;
+            flex-shrink: 0;
+            margin-right: 16px;
+        }}
+        
+        .suggestion-text, .question-text {{
+            flex: 1;
+            font-size: 16px;
+            line-height: 1.6;
+            color: #374151;
+        }}
+        
+        .question-item {{
+            border-left-color: #10b981;
+        }}
+        
+        .question-number {{
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+        }}
+        
+        .transcript-box {{
+            background: #1f2937;
+            color: #e5e7eb;
+            padding: 24px;
+            border-radius: 12px;
+            font-family: 'SF Mono', Monaco, monospace;
+            font-size: 14px;
+            line-height: 1.8;
+            max-height: 500px;
+            overflow-y: auto;
+        }}
+        
+        .transcript-line {{
+            margin-bottom: 12px;
+            padding: 8px;
+            border-radius: 4px;
+            transition: background 0.2s;
+        }}
+        
+        .transcript-line:hover {{
+            background: rgba(255, 255, 255, 0.05);
+        }}
+        
+        .empty-message {{
+            text-align: center;
+            padding: 40px;
+            color: #9ca3af;
+            font-size: 16px;
+        }}
+        
+        .actions {{
+            display: flex;
+            gap: 16px;
+            padding: 32px 40px;
+            background: #f9fafb;
+            border-top: 1px solid #e5e7eb;
+        }}
+        
+        .btn {{
+            flex: 1;
+            padding: 14px 24px;
+            border-radius: 10px;
+            text-decoration: none;
+            text-align: center;
+            font-weight: 600;
+            font-size: 15px;
+            transition: all 0.2s;
+            cursor: pointer;
+        }}
+        
+        .btn-primary {{
+            background: linear-gradient(135deg, #3b82f6 0%, #1e40af 100%);
+            color: white;
+        }}
+        
+        .btn-primary:hover {{
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(102, 126, 234, 0.4);
+        }}
+        
+        .btn-outline {{
+            background: white;
+            color: #3b82f6;
+            border: 2px solid #3b82f6;
+        }}
+        
+        .btn-outline:hover {{
+            background: #3b82f6;
+            color: white;
+        }}
+        
+        .summary-box {{
+            background: linear-gradient(135deg, #3b82f610 0%, #1e40af10 100%);
+            border-left: 4px solid #3b82f6;
+            padding: 24px 32px;
+            margin: 32px 40px;
+            border-radius: 12px;
+            font-size: 16px;
+            line-height: 1.8;
+            color: #374151;
+        }}
+        
+        .summary-box strong {{
+            color: #111827;
+            font-weight: 600;
+        }}
+        
+        .transcript-toggle {{
+            text-align: center;
+            margin: 32px 40px;
+        }}
+        
+        .toggle-btn {{
+            background: linear-gradient(135deg, #3b82f6 0%, #1e40af 100%);
+            color: white;
+            border: none;
+            padding: 14px 32px;
+            border-radius: 10px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+        }}
+        
+        .toggle-btn:hover {{
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(102, 126, 234, 0.4);
+        }}
+        
+        .transcript-content {{
+            display: none;
+            margin: 0 40px 40px;
+            animation: slideDown 0.3s ease-out;
+        }}
+        
+        .transcript-content.show {{
+            display: block;
+        }}
+        
+        @keyframes slideDown {{
+            from {{
+                opacity: 0;
+                transform: translateY(-10px);
+            }}
+            to {{
+                opacity: 1;
+                transform: translateY(0);
+            }}
+        }}
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📊 Session Analysis</h1>
+            <div class="session-id">{session_id}</div>
+        </div>
+        
+        <div class="stats-bar">
+            <div class="stat">
+                <div class="stat-value">{stats.get('total_words', 0)}</div>
+                <div class="stat-label">Words</div>
+            </div>
+            <div class="stat">
+                <div class="stat-value">{stats.get('utterances', 0)}</div>
+                <div class="stat-label">Utterances</div>
+            </div>
+            <div class="stat">
+                <div class="stat-value">{stats.get('duration', '0:00')}</div>
+                <div class="stat-label">Duration</div>
+            </div>
+        </div>
+        
+        {"<div class='summary-box'><strong>📋 Session Summary:</strong> " + summary + "</div>" if summary else ""}
+        
+        <div class="content">
+            <!-- Suggestions Section -->
+            <div class="section">
+                <div class="section-header">
+                    <div class="section-icon">💡</div>
+                    <div class="section-title">AI Suggestions</div>
+                </div>
+                {suggestions_html}
+            </div>
+            
+            <!-- Questions Section -->
+            <div class="section">
+                <div class="section-header">
+                    <div class="section-icon">❓</div>
+                    <div class="section-title">Next Questions</div>
+                </div>
+                {questions_html}
+            </div>
+        </div>
+        
+        <!-- Transcript Toggle Button -->
+        <div class="transcript-toggle">
+            <button class="toggle-btn" onclick="toggleTranscript()">
+                📝 Show Transcription
+            </button>
+        </div>
+        
+        <!-- Hidden Transcript Content -->
+        <div class="transcript-content" id="transcriptContent">
+            <div class="transcript-box">
+                {conversation_html}
+            </div>
+        </div>
+        
+        <div class="actions">
+            <a href="/dashboard" class="btn btn-outline">← Back to Dashboard</a>
+            <a href="/conversation/report/{session_id}" class="btn btn-primary">Get Full AI Report</a>
+        </div>
+    </div>
+    
+    <script>
+        function toggleTranscript() {{
+            const content = document.getElementById('transcriptContent');
+            const button = document.querySelector('.toggle-btn');
+            
+            if (content.classList.contains('show')) {{
+                content.classList.remove('show');
+                button.textContent = '📝 Show Transcription';
+            }} else {{
+                content.classList.add('show');
+                button.textContent = '📝 Hide Transcription';
+            }}
+        }}
+    </script>
+</body>
+</html>
+"""
+    
+    return html
+
+
+def generate_error_html(title: str, message: str) -> str:
+    """Generate error page"""
+    return f"""
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{title}</title>
+    <style>
+        body {{
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #3b82f6 0%, #1e40af 100%);
+            color: white;
+            text-align: center;
+            padding: 20px;
+        }}
+        .error-box {{
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            padding: 60px 40px;
+            border-radius: 24px;
+            max-width: 600px;
+        }}
+        h1 {{
+            font-size: 48px;
+            margin-bottom: 20px;
+        }}
+        p {{
+            font-size: 18px;
+            opacity: 0.9;
+        }}
+    </style>
+</head>
+<body>
+    <div class="error-box">
+        <h1>⚠️ {title}</h1>
+        <p>{message}</p>
+    </div>
+</body>
+</html>
+"""
 
 
 if __name__ == "__main__":
