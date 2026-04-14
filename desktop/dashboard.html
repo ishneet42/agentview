@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AgentViewAR — Dashboard</title>
+<style>
+:root {
+    --bg: #06060b;
+    --surface: rgba(255,255,255,0.025);
+    --border: rgba(255,255,255,0.06);
+    --text: #c9cdd3;
+    --text-dim: rgba(255,255,255,0.38);
+    --accent: #7c5cfc;
+    --accent-dim: rgba(124,92,252,0.12);
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: var(--font); background: var(--bg); color: var(--text); min-height: 100vh; -webkit-font-smoothing: antialiased; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { color: #a78bfa; }
+
+/* ── Nav ── */
+nav {
+    position: sticky; top: 0; z-index: 100;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 32px; height: 48px;
+    background: rgba(6,6,11,0.85); backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+}
+.logo { font-size: 14px; font-weight: 700; }
+.logo b { color: var(--accent); }
+.nav-links { display: flex; gap: 24px; }
+.nav-links a { font-size: 12px; color: var(--text-dim); font-weight: 500; }
+.nav-links a:hover { color: #fff; }
+.nav-links a.active { color: #fff; }
+
+.page { max-width: 1200px; margin: 0 auto; padding: 28px 32px 60px; }
+
+/* ── KPI ── */
+.kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 24px; }
+.kpi {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+    padding: 20px; position: relative; overflow: hidden;
+}
+.kpi::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+}
+.kpi:nth-child(1)::before { background: var(--accent); }
+.kpi:nth-child(2)::before { background: var(--green); }
+.kpi:nth-child(3)::before { background: var(--amber); }
+.kpi:nth-child(4)::before { background: var(--red); }
+.kpi-val { font-size: 32px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+.kpi-lbl { font-size: 11px; color: var(--text-dim); margin-top: 4px; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 500; }
+
+/* ── Grid ── */
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.grid-full { grid-column: 1 / -1; }
+
+.card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; padding: 20px;
+}
+.card-hdr {
+    font-size: 11px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 1px; color: var(--text-dim); margin-bottom: 16px;
+    display: flex; align-items: center; justify-content: space-between;
+}
+.card-hdr .live-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--green); animation: pulse 2s infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.25} }
+
+/* ── Agent table ── */
+table { width: 100%; border-collapse: collapse; }
+th {
+    text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px;
+    color: var(--text-dim); font-weight: 600; padding: 0 12px 10px;
+}
+td { padding: 11px 12px; font-size: 13px; border-top: 1px solid rgba(255,255,255,0.03); color: var(--text); }
+tr:hover td { background: rgba(255,255,255,0.015); }
+.dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; }
+.dot-on { background: var(--green); }
+.dot-off { background: rgba(255,255,255,0.1); }
+.tag {
+    display: inline-block; font-size: 10px; font-weight: 600; padding: 2px 8px;
+    border-radius: 4px; letter-spacing: 0.2px;
+}
+.tag-proto { background: var(--accent-dim); color: #a78bfa; }
+.tag-asi { background: rgba(251,191,36,0.1); color: var(--amber); }
+.tag-store { background: rgba(52,211,153,0.1); color: var(--green); }
+.tag-auto { background: rgba(248,113,113,0.1); color: var(--red); }
+
+/* ── Live Metrics ── */
+.live-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.live-box { background: rgba(0,0,0,0.2); border-radius: 10px; padding: 14px; }
+.live-val { font-size: 24px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+.live-lbl { font-size: 10px; color: var(--text-dim); margin-top: 2px; text-transform: uppercase; letter-spacing: 0.3px; }
+.live-cue-wrap { margin-top: 14px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.04); }
+.live-cue { font-size: 14px; font-weight: 500; color: rgba(255,255,255,0.9); min-height: 20px; line-height: 1.4; }
+
+/* ── Negotiation Feed ── */
+.feed { max-height: 240px; overflow-y: auto; }
+.feed::-webkit-scrollbar { width: 3px; } .feed::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.06); border-radius: 2px; }
+.feed-item { padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.03); font-size: 12px; line-height: 1.55; color: var(--text-dim); }
+.feed-time { font-size: 10px; color: rgba(255,255,255,0.2); margin-right: 8px; font-variant-numeric: tabular-nums; }
+.feed-empty { color: rgba(255,255,255,0.15); font-size: 12px; padding: 24px; text-align: center; }
+
+/* ── Arch ── */
+.arch {
+    background: rgba(0,0,0,0.3); border-radius: 10px; padding: 20px;
+    font-family: 'SF Mono', Monaco, 'Courier New', monospace;
+    font-size: 11.5px; line-height: 1.8; color: var(--text-dim);
+    white-space: pre; overflow-x: auto;
+}
+.arch .hl { color: #a78bfa; font-weight: 600; }
+.arch .gr { color: var(--green); }
+.arch .yl { color: var(--amber); }
+
+@media (max-width: 768px) {
+    .page { padding: 20px 16px; }
+    .kpi-row { grid-template-columns: 1fr 1fr; }
+    .grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+
+<nav>
+    <div class="logo"><b>Agent</b>ViewAR</div>
+    <div class="nav-links">
+        <a href="/desktop/landing.html">Home</a>
+        <a href="/desktop/">Live Session</a>
+        <a href="/desktop/dashboard.html" class="active">Dashboard</a>
+    </div>
+</nav>
+
+<div class="page">
+
+<!-- KPI -->
+<div class="kpi-row">
+    <div class="kpi"><div class="kpi-val" id="kAgents">7</div><div class="kpi-lbl">Agents Running</div></div>
+    <div class="kpi"><div class="kpi-val" id="kProtos">6</div><div class="kpi-lbl">Protocols Active</div></div>
+    <div class="kpi"><div class="kpi-val" id="kDecisions">0</div><div class="kpi-lbl">Decisions Made</div></div>
+    <div class="kpi"><div class="kpi-val" id="kClients">0</div><div class="kpi-lbl">HUD Clients</div></div>
+</div>
+
+<div class="grid">
+    <!-- Agent Registry -->
+    <div class="card grid-full">
+        <div class="card-hdr">Agent Registry <div class="live-dot"></div></div>
+        <table>
+            <thead><tr><th>Agent</th><th>Port</th><th>Protocol</th><th>Features</th><th>Status</th></tr></thead>
+            <tbody>
+                <tr><td><span class="dot dot-on" id="dA"></span>AnalysisAgent</td><td>8101</td><td><span class="tag tag-proto">InterviewAnalysis v2.0</span></td><td><span class="tag tag-store">ctx.storage</span></td><td id="sA">Polling</td></tr>
+                <tr><td><span class="dot dot-on" id="dS"></span>SentimentAgent</td><td>8102</td><td><span class="tag tag-proto">SentimentMonitoring v2.0</span></td><td><span class="tag tag-auto">Autonomous</span> <span class="tag tag-store">ctx.storage</span></td><td id="sS">Monitoring</td></tr>
+                <tr><td><span class="dot dot-on" id="dC"></span>CoachAgent</td><td>8103</td><td><span class="tag tag-proto">Coaching v2.0</span></td><td><span class="tag tag-asi">ASI:One</span> <span class="tag tag-store">ctx.storage</span></td><td id="sC">Ready</td></tr>
+                <tr><td><span class="dot dot-on" id="dP"></span>ProfileAgent</td><td>8104</td><td><span class="tag tag-proto">CandidateProfile v2.0</span></td><td><span class="tag tag-asi">ASI:One</span></td><td id="sP">No resume</td></tr>
+                <tr><td><span class="dot dot-on" id="dM"></span>MemoryAgent</td><td>8105</td><td><span class="tag tag-proto">SessionMemory v2.0</span></td><td><span class="tag tag-store">ctx.storage</span></td><td id="sM">0 sessions</td></tr>
+                <tr><td><span class="dot dot-on" id="dO"></span>OrchestratorAgent</td><td>8106</td><td><span class="tag tag-proto">Orchestration v2.0</span></td><td><span class="tag tag-auto">Negotiation</span> <span class="tag tag-store">ctx.storage</span></td><td id="sO">Waiting</td></tr>
+                <tr><td><span class="dot dot-on" id="dB"></span>BroadcasterAgent</td><td>8107</td><td>—</td><td><span class="tag tag-store">ctx.storage</span></td><td id="sB">Ready</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Live Metrics -->
+    <div class="card">
+        <div class="card-hdr">Live Metrics <div class="live-dot"></div></div>
+        <div class="live-grid">
+            <div class="live-box"><div class="live-val" id="lPace">--</div><div class="live-lbl">Pace WPM</div></div>
+            <div class="live-box"><div class="live-val" id="lTension">--</div><div class="live-lbl">Tension</div></div>
+            <div class="live-box"><div class="live-val" id="lAlert">none</div><div class="live-lbl">Alert Level</div></div>
+            <div class="live-box"><div class="live-val" id="lTrend">--</div><div class="live-lbl">Trend</div></div>
+        </div>
+        <div class="live-cue-wrap">
+            <div class="card-hdr" style="margin-bottom:8px;">Current Coaching Cue</div>
+            <div class="live-cue" id="lCue">Waiting...</div>
+        </div>
+    </div>
+
+    <!-- Negotiation Feed -->
+    <div class="card">
+        <div class="card-hdr">Agent Negotiation Log</div>
+        <div class="feed" id="negFeed">
+            <div class="feed-empty">No decisions yet — start a live session to see negotiations</div>
+        </div>
+    </div>
+
+    <!-- Architecture -->
+    <div class="card grid-full">
+        <div class="card-hdr">Pipeline Architecture</div>
+        <div class="arch"><span class="gr">Candidate Browser</span>                          <span class="gr">Interviewer Browser</span>
+      ├── cam + mic                             ├── sees candidate video (WebRTC)
+      ├── WebRTC video ─── peer-to-peer ──────► ├── HUD overlay (WebSocket)
+      └── AudioWorklet ──► WebSocket ──┐        └── resume upload, coaching cues
+                                       ↓
+                  <span class="yl">Groq Whisper</span> → transcript_queue
+                                       ↓
+                           <span class="hl">AnalysisAgent</span> (pace, tension, fillers)
+                                 ↓ fan-out ↓
+                  ┌────────────────┬────────────────┐
+            <span class="hl">SentimentAgent</span>   <span class="hl">CoachAgent</span>     <span class="hl">ProfileAgent</span>   <span class="hl">MemoryAgent</span>
+             <span style="color:var(--red);">(autonomous)</span>    <span class="yl">(ASI:One)</span>      <span class="yl">(ASI:One)</span>     <span class="gr">(ctx.storage)</span>
+                  └────────────────┴────────────────┘
+                                       ↓
+                           <span class="hl">OrchestratorAgent</span>  (negotiation)
+                                       ↓
+                           <span class="hl">BroadcasterAgent</span> → gateway → <span class="gr">Interviewer HUD</span></div>
+    </div>
+</div>
+
+</div>
+
+<script>
+const GW = location.protocol + '//' + (location.port === '8000' ? location.host : location.hostname + ':8000');
+const WSU = (location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + (location.port === '8000' ? location.host : location.hostname + ':8000');
+let decisions = 0;
+const negItems = [];
+
+function connectWs() {
+    const ws = new WebSocket(WSU + '/ws/hud');
+    ws.onmessage = e => { try { handleUpdate(JSON.parse(e.data)); } catch(e) {} };
+    ws.onclose = () => setTimeout(connectWs, 3000);
+}
+connectWs();
+
+async function pollHealth() {
+    try { const r = await fetch(GW + '/health'); const d = await r.json(); document.getElementById('kClients').textContent = d.hud_subscribers || 0; } catch(e) {}
+}
+setInterval(pollHealth, 5000); pollHealth();
+
+function handleUpdate(d) {
+    document.getElementById('lPace').textContent = Math.round(d.pace_wpm || 0);
+    document.getElementById('lTension').textContent = Math.round((d.tension || 0) * 100) + '%';
+    document.getElementById('lAlert').textContent = d.alert_level || 'none';
+    document.getElementById('lTrend').textContent = d.trend || '--';
+    if (d.cue) document.getElementById('lCue').textContent = d.cue;
+    else if (d.suggestions?.length) document.getElementById('lCue').textContent = d.suggestions[0];
+
+    const al = d.alert_level || 'none';
+    const ae = document.getElementById('lAlert');
+    ae.style.color = al === 'urgent' ? 'var(--red)' : al === 'intervene' ? 'var(--amber)' : al === 'watch' ? '#a78bfa' : '#fff';
+
+    if (d.source === 'fetch_agent_bureau') {
+        decisions++;
+        document.getElementById('kDecisions').textContent = decisions;
+        const ac = d.agent_contributions || {};
+        if (ac.sentiment) document.getElementById('sS').textContent = `${ac.sentiment.alert} / ${ac.sentiment.trend}`;
+        if (ac.coach) document.getElementById('sC').textContent = ac.coach.source;
+        if (ac.profile?.question) document.getElementById('sP').textContent = 'Question generated';
+        if (ac.memory?.session) document.getElementById('sM').textContent = `Match: ${ac.memory.session}`;
+        document.getElementById('sO').textContent = `Decision #${decisions}`;
+        document.getElementById('sB').textContent = 'Broadcasting';
+
+        if (d.negotiation_log && d.negotiation_log !== 'All agents agreed.') {
+            const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            negItems.unshift({ time: now, text: d.negotiation_log });
+            if (negItems.length > 50) negItems.pop();
+            renderFeed();
+        }
+    }
+}
+
+function renderFeed() {
+    const el = document.getElementById('negFeed');
+    if (!negItems.length) return;
+    el.innerHTML = negItems.map(i =>
+        `<div class="feed-item"><span class="feed-time">${i.time}</span>${i.text}</div>`
+    ).join('');
+}
+</script>
+</body>
+</html>

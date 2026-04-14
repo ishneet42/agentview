@@ -1,0 +1,13 @@
+.venv
+__pycache__
+*.pyc
+*.pyo
+.env
+.env.*
+!.env.sample
+.git
+.gitignore
+.DS_Store
+node_modules
+backend/agent_memory
+*.log

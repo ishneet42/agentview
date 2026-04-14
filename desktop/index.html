@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AgentViewAR — Interviewer Session</title>
+<style>
+:root {
+    --bg: #06060b;
+    --surface: rgba(255,255,255,0.025);
+    --border: rgba(255,255,255,0.06);
+    --text: #c9cdd3;
+    --text-dim: rgba(255,255,255,0.38);
+    --accent: #7c5cfc;
+    --accent-dim: rgba(124,92,252,0.12);
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: var(--font); background: var(--bg); color: var(--text); height: 100vh; overflow: hidden; -webkit-font-smoothing: antialiased; }
+
+/* ── Layout ── */
+.app { display: grid; grid-template-columns: 1fr 380px; grid-template-rows: 48px 1fr; height: 100vh; }
+.app.setup-mode { display: flex; align-items: center; justify-content: center; }
+
+/* ── Nav ── */
+.topbar {
+    grid-column: 1 / -1;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 20px;
+    background: rgba(6,6,11,0.85); backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+}
+.logo { font-size: 14px; font-weight: 700; }
+.logo b { color: var(--accent); }
+.top-center { display: flex; align-items: center; gap: 10px; }
+.status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--red); transition: background 0.3s; }
+.status-dot.live { background: var(--green); animation: pulse 2s infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+.status-text { font-size: 12px; color: var(--text-dim); }
+.trend-pill { font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 4px; text-transform: uppercase; letter-spacing: 0.5px; display: none; }
+.trend-improving { background: rgba(52,211,153,0.12); color: var(--green); }
+.trend-stable { background: var(--accent-dim); color: #a78bfa; }
+.trend-declining { background: rgba(251,191,36,0.12); color: var(--amber); }
+.trend-spiraling { background: rgba(248,113,113,0.15); color: var(--red); }
+.top-right { display: flex; align-items: center; gap: 8px; }
+.top-right a { font-size: 12px; color: var(--text-dim); text-decoration: none; margin-right: 8px; }
+.top-right a:hover { color: #fff; }
+button {
+    padding: 6px 16px; border: none; border-radius: 8px;
+    font-family: var(--font); font-size: 12px; font-weight: 600; cursor: pointer;
+    transition: all 0.15s;
+}
+button:disabled { opacity: 0.35; cursor: not-allowed; }
+#endBtn { background: rgba(248,113,113,0.15); color: var(--red); border: 1px solid rgba(248,113,113,0.2); }
+#endBtn:hover:not(:disabled) { background: rgba(248,113,113,0.25); }
+.session-code-badge {
+    font-family: 'SF Mono', Monaco, monospace; font-size: 12px; font-weight: 600;
+    padding: 4px 10px; border-radius: 6px;
+    background: var(--accent-dim); color: #a78bfa; letter-spacing: 2px;
+}
+
+/* ── Setup screen ── */
+.setup-screen {
+    display: flex; flex-direction: column; align-items: center; gap: 20px;
+    animation: fadeUp 0.5s ease-out;
+}
+.setup-logo { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
+.setup-logo b { color: var(--accent); }
+.setup-title { font-size: 28px; font-weight: 800; color: #fff; letter-spacing: -0.5px; }
+.setup-sub { font-size: 14px; color: var(--text-dim); max-width: 400px; text-align: center; line-height: 1.5; }
+.setup-btn {
+    padding: 12px 36px; border-radius: 10px; border: none;
+    background: var(--accent); color: #fff; font-family: var(--font);
+    font-size: 14px; font-weight: 600; cursor: pointer;
+    transition: all 0.2s; box-shadow: 0 2px 16px rgba(124,92,252,0.25);
+}
+.setup-btn:hover { box-shadow: 0 4px 28px rgba(124,92,252,0.35); transform: translateY(-1px); }
+
+/* ── Waiting screen ── */
+.waiting-screen { display: none; flex-direction: column; align-items: center; gap: 24px; }
+.waiting-code {
+    font-family: 'SF Mono', Monaco, monospace; font-size: 48px; font-weight: 800;
+    color: #fff; letter-spacing: 8px;
+    padding: 20px 40px; border-radius: 16px;
+    background: var(--surface); border: 1px solid var(--border);
+}
+.waiting-link {
+    font-size: 12px; color: var(--text-dim);
+    padding: 8px 16px; border-radius: 8px;
+    background: var(--surface); border: 1px solid var(--border);
+    cursor: pointer; transition: border-color 0.2s; word-break: break-all;
+    max-width: 500px; text-align: center;
+}
+.waiting-link:hover { border-color: rgba(124,92,252,0.3); }
+.waiting-link.copied { border-color: rgba(52,211,153,0.4); color: var(--green); }
+.waiting-status {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 13px; color: var(--text-dim);
+}
+.waiting-spinner {
+    width: 16px; height: 16px; border: 2px solid var(--border);
+    border-top-color: var(--accent); border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ── Video ── */
+.video-area { position: relative; background: #000; overflow: hidden; display: none; }
+#remoteVideo { width: 100%; height: 100%; object-fit: cover; }
+.placeholder {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 12px;
+    color: var(--text-dim); font-size: 13px;
+}
+.placeholder svg { width: 40px; height: 40px; opacity: 0.2; }
+
+.alert-bar {
+    position: absolute; top: 12px; left: 12px; right: 12px;
+    padding: 10px 16px; border-radius: 10px;
+    font-size: 13px; font-weight: 500; display: none; z-index: 5;
+}
+.alert-bar.urgent { display: block; background: rgba(248,113,113,0.92); color: #fff; animation: alertPulse 1.2s infinite; }
+.alert-bar.intervene { display: block; background: rgba(251,191,36,0.9); color: #000; }
+.alert-bar.watch { display: block; background: rgba(124,92,252,0.65); color: #fff; }
+@keyframes alertPulse { 0%,100%{opacity:1} 50%{opacity:0.7} }
+
+.candidate-label {
+    position: absolute; bottom: 12px; left: 12px;
+    padding: 5px 12px; border-radius: 6px;
+    font-size: 11px; font-weight: 500; color: var(--text-dim);
+    background: rgba(6,6,11,0.7); backdrop-filter: blur(8px);
+}
+
+/* ── Side Panel ── */
+.panel {
+    background: rgba(10,10,16,0.95); border-left: 1px solid var(--border);
+    display: none; flex-direction: column; overflow-y: auto; padding: 14px; gap: 10px;
+}
+.panel::-webkit-scrollbar { width: 4px; } .panel::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.06); border-radius: 2px; }
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+.card-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.8px; color: var(--text-dim); margin-bottom: 8px; }
+
+.metric-row { display: flex; align-items: baseline; justify-content: space-between; }
+.metric-name { font-size: 12px; color: var(--text-dim); }
+.metric-val { font-size: 22px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+.bar { width: 100%; height: 4px; background: rgba(255,255,255,0.05); border-radius: 2px; margin-top: 6px; overflow: hidden; }
+.bar-fill { height: 100%; border-radius: 2px; transition: width 0.5s ease, background 0.5s ease; }
+
+.cue-card {
+    background: linear-gradient(135deg, var(--accent-dim), rgba(139,92,246,0.04));
+    border: 1px solid rgba(124,92,252,0.14); border-radius: 12px; padding: 12px 14px;
+}
+.cue-text { font-size: 14px; font-weight: 500; line-height: 1.45; color: rgba(255,255,255,0.92); }
+
+.q-card {
+    background: rgba(52,211,153,0.04); border: 1px solid rgba(52,211,153,0.1);
+    border-radius: 12px; padding: 12px 14px;
+}
+.q-text { font-size: 13px; line-height: 1.45; color: rgba(255,255,255,0.82); }
+
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.stat {
+    background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.04);
+    border-radius: 8px; padding: 10px; text-align: center;
+}
+.stat-num { font-size: 18px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+.stat-lbl { font-size: 10px; color: var(--text-dim); margin-top: 2px; }
+
+.agent-card { background: rgba(124,92,252,0.03); border: 1px solid rgba(124,92,252,0.1); border-radius: 12px; padding: 12px 14px; }
+.agent-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 11px; }
+.agent-dot { width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0; background: rgba(255,255,255,0.12); transition: background 0.3s; }
+.agent-dot.on { background: var(--green); }
+.agent-name { color: var(--text-dim); width: 82px; flex-shrink: 0; }
+.agent-st { color: rgba(255,255,255,0.3); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
+
+.neg-card { background: rgba(251,191,36,0.03); border: 1px solid rgba(251,191,36,0.08); border-radius: 12px; padding: 12px 14px; max-height: 72px; overflow-y: auto; }
+.neg-text { font-size: 11px; line-height: 1.5; color: var(--text-dim); }
+
+.resume-card { border: 1px dashed rgba(255,255,255,0.1); border-radius: 12px; padding: 12px 14px; transition: border-color 0.2s; }
+.resume-card:hover { border-color: rgba(124,92,252,0.3); }
+.resume-card.loaded { border-style: solid; border-color: rgba(52,211,153,0.2); background: rgba(52,211,153,0.02); }
+.resume-hint { font-size: 11px; color: var(--text-dim); }
+.resume-skills { font-size: 10px; color: var(--accent); margin-top: 4px; }
+textarea {
+    width: 100%; height: 56px; background: rgba(0,0,0,0.3); border: 1px solid var(--border);
+    border-radius: 8px; color: #fff; font-family: var(--font); font-size: 11px;
+    padding: 8px; resize: none; margin-top: 6px;
+}
+textarea:focus { outline: none; border-color: rgba(124,92,252,0.3); }
+.resume-btn {
+    margin-top: 6px; background: var(--accent); color: #fff; font-size: 11px;
+    padding: 5px 14px; border-radius: 6px; border: none; cursor: pointer; font-weight: 600;
+}
+
+.conn-banner { font-size: 11px; text-align: center; padding: 6px; border-radius: 8px; display: none; }
+.conn-banner.err { display: block; background: rgba(248,113,113,0.1); color: var(--red); }
+.conn-banner.ok { display: block; background: rgba(52,211,153,0.08); color: var(--green); }
+
+@keyframes fadeUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+</style>
+</head>
+<body>
+<div class="app setup-mode" id="appRoot">
+
+    <!-- Login (shown only when auth is enabled) -->
+    <div class="setup-screen" id="loginScreen" style="display:none;">
+        <div class="setup-logo"><b>Agent</b>ViewAR</div>
+        <div class="setup-title">Interviewer sign-in</div>
+        <div class="setup-sub">Enter the shared interviewer password to continue.</div>
+        <input id="pwInput" type="password" placeholder="Password"
+               style="width:240px;padding:12px 16px;border-radius:10px;background:var(--surface);border:1px solid var(--border);color:#fff;font-family:var(--font);font-size:14px;outline:none;text-align:center;">
+        <button class="setup-btn" onclick="doLogin()">Sign in</button>
+        <div id="loginError" style="font-size:12px;color:var(--red);min-height:16px;"></div>
+    </div>
+
+    <!-- Setup: Create session -->
+    <div class="setup-screen" id="setupScreen" style="display:none;">
+        <div class="setup-logo"><b>Agent</b>ViewAR</div>
+        <div class="setup-title">Start an Interview</div>
+        <div class="setup-sub">Create a session and share the code with your candidate. Their camera and mic feed will appear here with real-time AI coaching overlay.</div>
+        <button class="setup-btn" onclick="createSession()">Create session</button>
+        <div style="display:flex;gap:12px;margin-top:8px;">
+            <a href="/desktop/landing.html" style="font-size:12px;color:var(--text-dim);text-decoration:none;">Home</a>
+            <a href="/desktop/dashboard.html" style="font-size:12px;color:var(--text-dim);text-decoration:none;">Dashboard</a>
+            <a href="/desktop/review.html" style="font-size:12px;color:var(--text-dim);text-decoration:none;">Past sessions</a>
+        </div>
+    </div>
+
+    <!-- Waiting: Share code -->
+    <div class="waiting-screen" id="waitingScreen">
+        <div class="setup-logo"><b>Agent</b>ViewAR</div>
+        <div style="font-size:14px;color:var(--text-dim);">Share this code with your candidate</div>
+        <div class="waiting-code" id="sessionCode">------</div>
+        <div class="waiting-link" id="candidateLink" onclick="copyLink()">Click to copy candidate link</div>
+        <div class="waiting-status">
+            <div class="waiting-spinner"></div>
+            <span id="waitingText">Waiting for candidate to join...</span>
+        </div>
+    </div>
+
+    <!-- Topbar (hidden during setup) -->
+    <div class="topbar" id="topbar" style="display:none;">
+        <div class="logo"><b>Agent</b>ViewAR</div>
+        <div class="top-center">
+            <div class="status-dot" id="sDot"></div>
+            <span class="status-text" id="sText">Waiting</span>
+            <span class="trend-pill" id="trendPill">stable</span>
+            <span class="session-code-badge" id="codeBadge"></span>
+        </div>
+        <div class="top-right">
+            <a href="/desktop/landing.html">Home</a>
+            <a href="/desktop/dashboard.html">Dashboard</a>
+            <button id="endBtn" onclick="endSession()">End session</button>
+        </div>
+    </div>
+
+    <!-- Video: Candidate's camera feed -->
+    <div class="video-area" id="videoArea">
+        <video id="remoteVideo" autoplay playsinline></video>
+        <div class="placeholder" id="ph">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M15.75 10.5l4.72-4.72a.75.75 0 011.28.53v11.38a.75.75 0 01-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 002.25-2.25v-9A2.25 2.25 0 0013.5 5.25h-9A2.25 2.25 0 002.25 7.5v9A2.25 2.25 0 004.5 18.75z"/></svg>
+            Waiting for candidate's video...
+        </div>
+        <div class="alert-bar" id="alertBar"></div>
+        <div class="candidate-label">Candidate's camera feed</div>
+    </div>
+
+    <!-- Side Panel: HUD -->
+    <div class="panel" id="panel">
+        <div id="connBanner" class="conn-banner"></div>
+
+        <!-- Resume -->
+        <div class="resume-card" id="resumeBox">
+            <div class="card-label">Candidate Resume</div>
+            <div class="resume-hint" id="resumeHint">Paste the candidate's resume — ProfileAgent will generate targeted questions</div>
+            <div class="resume-skills" id="resumeSkills"></div>
+            <textarea id="resumeInput" placeholder="Paste resume text here..."></textarea>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
+                <button class="resume-btn" onclick="uploadResume()">Load pasted text</button>
+                <label class="resume-btn" style="cursor:pointer;display:inline-block">
+                    Upload PDF
+                    <input type="file" id="resumeFile" accept=".pdf,.txt,.md,application/pdf,text/plain" style="display:none" onchange="uploadResumeFile(event)">
+                </label>
+            </div>
+        </div>
+
+        <!-- Silence timer -->
+        <div class="card">
+            <div class="card-label">Silence</div>
+            <div class="metric-row">
+                <span class="metric-name" id="silenceLbl">Time since last word</span>
+                <span class="metric-val" id="silenceVal">--</span>
+            </div>
+            <div class="bar"><div class="bar-fill" id="silenceBar" style="width:0;background:var(--accent)"></div></div>
+        </div>
+
+        <!-- Talk ratio -->
+        <div class="card">
+            <div class="card-label">Talk Ratio (session)</div>
+            <div class="metric-row">
+                <span class="metric-name" id="talkLbl">Candidate share</span>
+                <span class="metric-val" id="talkVal">--</span>
+            </div>
+            <div class="bar"><div class="bar-fill" id="talkBar" style="width:0;background:var(--green)"></div></div>
+        </div>
+
+        <!-- Tension -->
+        <div class="card">
+            <div class="card-label">Tension Level</div>
+            <div class="metric-row">
+                <span class="metric-name">Stress score</span>
+                <span class="metric-val" id="tensionVal">--</span>
+            </div>
+            <div class="bar"><div class="bar-fill" id="tensionBar" style="width:0;background:var(--green)"></div></div>
+        </div>
+
+        <!-- Coaching -->
+        <div class="cue-card">
+            <div class="card-label">Coaching Cue</div>
+            <div class="cue-text" id="cueText">Waiting for candidate's speech...</div>
+        </div>
+
+        <!-- Question -->
+        <div class="q-card">
+            <div class="card-label">Suggested Question</div>
+            <div class="q-text" id="qText">Questions will appear once the candidate starts speaking.</div>
+        </div>
+
+        <!-- Stats -->
+        <div class="card">
+            <div class="card-label">Candidate Stats</div>
+            <div class="stat-grid">
+                <div class="stat"><div class="stat-num" id="fillerN">0</div><div class="stat-lbl">Fillers</div></div>
+                <div class="stat"><div class="stat-num" id="pauseN">0</div><div class="stat-lbl">Pauses</div></div>
+            </div>
+        </div>
+
+        <!-- Agents -->
+        <div class="agent-card">
+            <div class="card-label">Fetch.ai Agent Activity</div>
+            <div class="agent-row"><div class="agent-dot" id="dAnalysis"></div><span class="agent-name">Analysis</span><span class="agent-st" id="stAnalysis">Idle</span></div>
+            <div class="agent-row"><div class="agent-dot" id="dSentiment"></div><span class="agent-name">Sentiment</span><span class="agent-st" id="stSentiment">Idle</span></div>
+            <div class="agent-row"><div class="agent-dot" id="dCoach"></div><span class="agent-name">Coach</span><span class="agent-st" id="stCoach">Idle</span></div>
+            <div class="agent-row"><div class="agent-dot" id="dProfile"></div><span class="agent-name">Profile</span><span class="agent-st" id="stProfile">No resume</span></div>
+            <div class="agent-row"><div class="agent-dot" id="dMemory"></div><span class="agent-name">Memory</span><span class="agent-st" id="stMemory">Idle</span></div>
+            <div class="agent-row"><div class="agent-dot" id="dOrchestrator"></div><span class="agent-name">Orchestrator</span><span class="agent-st" id="stOrchestrator">Idle</span></div>
+            <div class="agent-row"><div class="agent-dot" id="dBroadcaster"></div><span class="agent-name">Broadcaster</span><span class="agent-st" id="stBroadcaster">Idle</span></div>
+        </div>
+
+        <!-- Negotiation -->
+        <div class="neg-card">
+            <div class="card-label">Agent Negotiation</div>
+            <div class="neg-text" id="negLog">Waiting for agent decisions...</div>
+        </div>
+    </div>
+</div>
+
+<script>
+const WS_P = location.protocol === 'https:' ? 'wss:' : 'ws:';
+const HOST = location.port === '8000' ? location.host : location.hostname + ':8000';
+const WS_URL = `${WS_P}//${HOST}`;
+const HTTP_URL = `${location.protocol}//${HOST}`;
+
+let signalWs, hudWs, pc, sessionId, candidateToken;
+let iceServers = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' }
+];
+const $ = id => document.getElementById(id);
+
+// ── Auth ──
+const TOKEN_KEY = 'agentview.interviewer.token';
+let authToken = localStorage.getItem(TOKEN_KEY) || '';
+let authEnabled = false;
+
+function authHeaders() {
+    return authToken ? { 'Authorization': `Bearer ${authToken}` } : {};
+}
+
+async function bootstrapAuth() {
+    try {
+        const r = await fetch(`${HTTP_URL}/auth/status`);
+        const d = await r.json();
+        authEnabled = !!d.auth_enabled;
+    } catch (e) { authEnabled = false; }
+
+    if (!authEnabled || authToken) {
+        $('setupScreen').style.display = 'flex';
+    } else {
+        $('loginScreen').style.display = 'flex';
+    }
+}
+
+async function doLogin() {
+    const pw = $('pwInput').value;
+    $('loginError').textContent = '';
+    try {
+        const r = await fetch(`${HTTP_URL}/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password: pw })
+        });
+        if (!r.ok) {
+            $('loginError').textContent = 'Invalid password';
+            return;
+        }
+        const d = await r.json();
+        authToken = d.token;
+        localStorage.setItem(TOKEN_KEY, authToken);
+        $('loginScreen').style.display = 'none';
+        $('setupScreen').style.display = 'flex';
+    } catch (e) {
+        $('loginError').textContent = 'Cannot reach server';
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const el = document.getElementById('pwInput');
+    if (el) el.addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+});
+
+bootstrapAuth();
+
+async function loadIceServers() {
+    try {
+        const r = await fetch(`${HTTP_URL}/ice-servers`);
+        if (r.ok) {
+            const d = await r.json();
+            if (Array.isArray(d.iceServers) && d.iceServers.length) iceServers = d.iceServers;
+        }
+    } catch (e) { /* fall back to STUN-only defaults */ }
+}
+
+// ── Session creation ──
+
+async function createSession() {
+    try {
+        // Fetch ICE servers (STUN + TURN if configured) before any peer connection
+        await loadIceServers();
+
+        const r = await fetch(`${HTTP_URL}/session/create`, {
+            method: 'POST',
+            headers: authHeaders()
+        });
+        if (r.status === 401) {
+            localStorage.removeItem(TOKEN_KEY);
+            authToken = '';
+            location.reload();
+            return;
+        }
+        const d = await r.json();
+        sessionId = d.session_id;
+        candidateToken = d.candidate_token || '';
+
+        // Show waiting screen
+        $('setupScreen').style.display = 'none';
+        $('waitingScreen').style.display = 'flex';
+        $('sessionCode').textContent = sessionId;
+
+        const tokenQs = candidateToken ? `&t=${encodeURIComponent(candidateToken)}` : '';
+        const candidateUrl = `${location.origin}/desktop/candidate.html?session=${sessionId}${tokenQs}`;
+        $('candidateLink').textContent = candidateUrl;
+        $('candidateLink').dataset.url = candidateUrl;
+
+        // Connect signaling as interviewer
+        connectSignaling(sessionId);
+    } catch (e) {
+        alert('Failed to create session: ' + e.message);
+    }
+}
+
+function copyLink() {
+    const url = $('candidateLink').dataset.url;
+    navigator.clipboard.writeText(url).then(() => {
+        $('candidateLink').classList.add('copied');
+        $('candidateLink').textContent = 'Copied!';
+        setTimeout(() => {
+            $('candidateLink').classList.remove('copied');
+            $('candidateLink').textContent = url;
+        }, 2000);
+    });
+}
+
+// ── WebRTC ──
+
+function setupPeerConnection() {
+    pc = new RTCPeerConnection({ iceServers });
+
+    pc.onicecandidate = e => {
+        if (e.candidate && signalWs?.readyState === 1) {
+            signalWs.send(JSON.stringify({
+                type: 'ice-candidate',
+                candidate: e.candidate.toJSON()
+            }));
+        }
+    };
+
+    // Receive candidate's video + audio
+    pc.ontrack = e => {
+        $('remoteVideo').srcObject = e.streams[0];
+        $('ph').style.display = 'none';
+    };
+
+    pc.onconnectionstatechange = () => {
+        const state = pc.connectionState;
+        if (state === 'connected') {
+            setStatus('Live — Candidate connected', true);
+        } else if (state === 'disconnected' || state === 'failed') {
+            setStatus('Candidate disconnected', false);
+            $('ph').style.display = '';
+            $('ph').querySelector('span') && ($('ph').lastChild.textContent = 'Candidate disconnected — waiting for reconnection...');
+        }
+    };
+}
+
+function connectSignaling(code) {
+    setupPeerConnection();
+
+    const tokQs = authToken ? `&token=${encodeURIComponent(authToken)}` : '';
+    signalWs = new WebSocket(`${WS_URL}/ws/signal/${code}?role=interviewer${tokQs}`);
+
+    signalWs.onmessage = async (e) => {
+        const msg = JSON.parse(e.data);
+
+        if (msg.type === 'peer_joined' && msg.role === 'candidate') {
+            $('waitingText').textContent = 'Candidate joined — connecting...';
+        }
+
+        if (msg.type === 'offer') {
+            await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            signalWs.send(JSON.stringify({
+                type: 'answer',
+                sdp: pc.localDescription.toJSON()
+            }));
+
+            // Transition to live view
+            enterLiveMode();
+        }
+
+        if (msg.type === 'ice-candidate' && msg.candidate) {
+            try {
+                await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+            } catch (e) {}
+        }
+
+        if (msg.type === 'peer_left' && msg.role === 'candidate') {
+            setStatus('Candidate left', false);
+            $('remoteVideo').srcObject = null;
+            $('ph').style.display = '';
+        }
+    };
+
+    signalWs.onclose = () => {
+        setTimeout(() => {
+            if (sessionId) connectSignaling(sessionId);
+        }, 3000);
+    };
+}
+
+function enterLiveMode() {
+    const root = $('appRoot');
+    root.classList.remove('setup-mode');
+
+    $('waitingScreen').style.display = 'none';
+    $('topbar').style.display = '';
+    $('videoArea').style.display = 'block';
+    $('panel').style.display = 'flex';
+    $('codeBadge').textContent = sessionId;
+
+    // Connect to HUD WebSocket
+    openHudWs();
+}
+
+// ── HUD WebSocket ──
+
+function openHudWs() {
+    const hudTok = authToken ? `?token=${encodeURIComponent(authToken)}` : '';
+    hudWs = new WebSocket(`${WS_URL}/ws/hud${hudTok}`);
+    hudWs.onopen = () => { banner('HUD connected', 'ok'); setTimeout(() => $('connBanner').style.display = 'none', 2000); };
+    hudWs.onclose = () => { banner('HUD reconnecting...', 'err'); setTimeout(openHudWs, 2000); };
+    hudWs.onerror = () => banner('HUD connection error', 'err');
+    hudWs.onmessage = e => { try { hud(JSON.parse(e.data)); } catch (err) {} };
+}
+
+let lastUtteranceMs = 0;   // wall-clock ms of candidate's last word (server-time, approx)
+let lastHudArrivalMs = 0;  // wall-clock ms when we last received a HUD packet
+
+function fmtSilence(s) {
+    if (s < 1) return '0s';
+    if (s < 60) return Math.floor(s) + 's';
+    const m = Math.floor(s / 60), r = Math.floor(s % 60);
+    return `${m}m ${r}s`;
+}
+
+function tickSilence() {
+    if (!lastUtteranceMs) return;
+    const s = (Date.now() - lastUtteranceMs) / 1000;
+    $('silenceVal').textContent = fmtSilence(s);
+    const pct = Math.min(100, s / 30 * 100);
+    $('silenceBar').style.width = pct + '%';
+    $('silenceBar').style.background = s < 5 ? 'var(--green)' : s < 15 ? 'var(--amber)' : 'var(--red)';
+}
+setInterval(tickSilence, 500);
+
+function hud(d) {
+    // Talk ratio (candidate share of session)
+    const tr = Math.max(0, Math.min(1, d.talk_ratio || 0));
+    $('talkVal').textContent = Math.round(tr * 100) + '%';
+    $('talkBar').style.width = Math.round(tr * 100) + '%';
+    $('talkBar').style.background = tr < 0.3 ? 'var(--amber)' : tr > 0.8 ? 'var(--red)' : 'var(--green)';
+
+    // Silence: convert server epoch ts into local wall-clock anchor.
+    if (d.last_utterance_ts && d.last_utterance_ts > 0) {
+        const serverSilence = Math.max(0, (d.silence_s || 0));
+        lastUtteranceMs = Date.now() - serverSilence * 1000;
+        tickSilence();
+    }
+
+    const t = d.tension || 0;
+    $('tensionVal').textContent = Math.round(t * 100) + '%';
+    $('tensionBar').style.width = Math.round(t * 100) + '%';
+    $('tensionBar').style.background = t < 0.35 ? 'var(--green)' : t > 0.65 ? 'var(--red)' : 'var(--amber)';
+
+    if (d.cue) $('cueText').textContent = d.cue;
+    else if (d.suggestions?.length) $('cueText').textContent = d.suggestions[0];
+    if (d.next_questions?.length) $('qText').textContent = d.next_questions[0];
+
+    $('fillerN').textContent = Math.round(d.trigger_rate_per_min || 0);
+    $('pauseN').textContent = Math.round(d.pause_ratio || 0);
+
+    if (d.source === 'fetch_agent_bureau') {
+        agentOn('Analysis', 'Metrics computed');
+        agentOn('Broadcaster', 'HUD delivered');
+
+        const al = d.alert_level || 'none';
+        const bar = $('alertBar');
+        bar.className = 'alert-bar' + (al !== 'none' ? ' ' + al : '');
+        bar.textContent = al !== 'none' ? d.cue : '';
+
+        const tr = d.trend || 'stable';
+        const pill = $('trendPill');
+        pill.textContent = tr;
+        pill.className = 'trend-pill trend-' + tr;
+        pill.style.display = '';
+
+        const ac = d.agent_contributions || {};
+        if (ac.sentiment) agentOn('Sentiment', `${ac.sentiment.alert} / ${ac.sentiment.trend}`);
+        if (ac.coach) agentOn('Coach', `${ac.coach.source}: ${(ac.coach.suggestion || '').substring(0, 28)}...`);
+        if (ac.profile?.question) agentOn('Profile', `Q: ${ac.profile.question.substring(0, 32)}...`);
+        else if (ac.profile) agentSt('Profile', ac.profile.status || '—');
+        if (ac.memory?.similar_session) agentOn('Memory', `Match: ${ac.memory.session}`);
+        else if (ac.memory) agentSt('Memory', ac.memory.status || 'No match');
+        agentOn('Orchestrator', 'Decision merged');
+        if (d.negotiation_log) $('negLog').textContent = d.negotiation_log;
+    }
+}
+
+function agentOn(n, s) { const d = $('d' + n); if (d) d.classList.add('on'); const st = $('st' + n); if (st) st.textContent = s; }
+function agentSt(n, s) { const st = $('st' + n); if (st) st.textContent = s; }
+
+function applyResumeLoaded(d) {
+    $('resumeBox').classList.add('loaded');
+    const skills = d.skills || [];
+    const chars = d.char_count ? ` · ${d.char_count.toLocaleString()} chars` : '';
+    $('resumeHint').textContent = `Resume loaded into ProfileAgent${chars}`;
+    $('resumeSkills').textContent = skills.join(' · ');
+    $('resumeInput').style.display = 'none';
+    $('resumeBox').querySelectorAll('button, label.resume-btn').forEach(el => el.style.display = 'none');
+    agentOn('Profile', `${skills.length} skills loaded`);
+}
+
+async function uploadResume() {
+    const t = $('resumeInput').value.trim();
+    if (!t) return;
+    try {
+        const r = await fetch(`${HTTP_URL}/upload_resume`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: t }) });
+        if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
+        applyResumeLoaded(await r.json());
+    } catch (e) { $('resumeHint').textContent = 'Upload failed: ' + e.message; }
+}
+
+async function uploadResumeFile(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    $('resumeHint').textContent = `Parsing ${file.name}...`;
+    try {
+        const fd = new FormData();
+        fd.append('file', file);
+        const r = await fetch(`${HTTP_URL}/upload_resume_file`, { method: 'POST', body: fd });
+        if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
+        applyResumeLoaded(await r.json());
+    } catch (e) {
+        $('resumeHint').textContent = 'PDF upload failed: ' + e.message;
+        event.target.value = '';
+    }
+}
+
+async function endSession() {
+    // Tell the server to mark the session ended (persists ended_at in the DB).
+    // Fire-and-forget; don't block local teardown on the network round-trip.
+    if (sessionId) {
+        fetch(`${HTTP_URL}/session/${sessionId}/end`, {
+            method: 'POST',
+            headers: authHeaders()
+        }).catch(() => {});
+    }
+    signalWs?.close();
+    hudWs?.close();
+    pc?.close();
+    $('remoteVideo').srcObject = null;
+    sessionId = null;
+    // Reset to setup
+    $('appRoot').classList.add('setup-mode');
+    $('topbar').style.display = 'none';
+    $('videoArea').style.display = 'none';
+    $('panel').style.display = 'none';
+    $('waitingScreen').style.display = 'none';
+    $('setupScreen').style.display = 'flex';
+}
+
+function setStatus(t, live) { $('sText').textContent = t; $('sDot').className = 'status-dot' + (live ? ' live' : ''); }
+function banner(m, t) { $('connBanner').textContent = m; $('connBanner').className = 'conn-banner ' + t; }
+</script>
+</body>
+</html>

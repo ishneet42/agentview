@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AgentViewAR</title>
+<style>
+:root {
+    --bg: #06060b;
+    --surface: rgba(255,255,255,0.025);
+    --border: rgba(255,255,255,0.06);
+    --text: #c9cdd3;
+    --text-dim: rgba(255,255,255,0.38);
+    --accent: #7c5cfc;
+    --accent-dim: rgba(124,92,252,0.12);
+    --accent-glow: rgba(124,92,252,0.35);
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --radius: 16px;
+    --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { font-family: var(--font); background: var(--bg); color: var(--text); overflow-x: hidden; -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-decoration: none; }
+
+/* ── Nav ── */
+nav {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 40px; height: 56px;
+    background: rgba(6,6,11,0.8); backdrop-filter: blur(20px) saturate(1.4);
+    border-bottom: 1px solid var(--border);
+}
+.logo { font-size: 15px; font-weight: 700; letter-spacing: -0.3px; }
+.logo b { color: var(--accent); }
+.nav-links { display: flex; gap: 32px; }
+.nav-links a {
+    font-size: 13px; font-weight: 500; color: var(--text-dim);
+    transition: color 0.2s; position: relative;
+}
+.nav-links a:hover { color: #fff; }
+.nav-cta {
+    font-size: 13px; font-weight: 600; padding: 7px 18px;
+    background: var(--accent); color: #fff; border-radius: 8px;
+    transition: box-shadow 0.2s, transform 0.15s;
+}
+.nav-cta:hover { box-shadow: 0 0 20px var(--accent-glow); transform: translateY(-1px); }
+
+/* ── Hero ── */
+.hero {
+    position: relative; min-height: 100vh;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 120px 24px 80px; text-align: center; overflow: hidden;
+}
+.hero-glow {
+    position: absolute; width: 700px; height: 700px; top: -200px; left: 50%; transform: translateX(-50%);
+    background: radial-gradient(circle, rgba(124,92,252,0.12) 0%, transparent 65%);
+    pointer-events: none;
+}
+.hero-glow-2 {
+    position: absolute; width: 500px; height: 500px; top: 100px; right: -200px;
+    background: radial-gradient(circle, rgba(52,211,153,0.06) 0%, transparent 65%);
+    pointer-events: none;
+}
+.hero-pill {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 6px 16px; border-radius: 100px; font-size: 12px; font-weight: 500;
+    background: var(--accent-dim); border: 1px solid rgba(124,92,252,0.18);
+    color: #a78bfa; margin-bottom: 28px;
+    animation: fadeUp 0.6s ease-out both;
+}
+.hero-pill-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); animation: blink 2.5s infinite; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.25} }
+
+.hero h1 {
+    font-size: clamp(40px, 5.5vw, 72px); font-weight: 900; letter-spacing: -2px;
+    line-height: 1.05; max-width: 760px; margin-bottom: 22px;
+    background: linear-gradient(135deg, #fff 30%, #a78bfa 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    animation: fadeUp 0.6s 0.1s ease-out both;
+}
+.hero p {
+    font-size: 17px; line-height: 1.65; color: var(--text-dim); max-width: 520px;
+    margin-bottom: 36px; animation: fadeUp 0.6s 0.2s ease-out both;
+}
+@keyframes fadeUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+
+.hero-btns { display: flex; gap: 12px; animation: fadeUp 0.6s 0.3s ease-out both; }
+.btn-main {
+    padding: 13px 30px; border-radius: 10px; font-size: 14px; font-weight: 600;
+    background: var(--accent); color: #fff;
+    box-shadow: 0 2px 16px var(--accent-glow);
+    transition: all 0.2s;
+}
+.btn-main:hover { box-shadow: 0 4px 28px var(--accent-glow); transform: translateY(-2px); }
+.btn-ghost {
+    padding: 13px 30px; border-radius: 10px; font-size: 14px; font-weight: 600;
+    background: var(--surface); color: var(--text); border: 1px solid var(--border);
+    transition: all 0.2s;
+}
+.btn-ghost:hover { border-color: rgba(255,255,255,0.15); background: rgba(255,255,255,0.05); }
+
+/* ── Mockup ── */
+.mockup-wrap {
+    width: 100%; max-width: 900px; margin-top: 56px; perspective: 1200px;
+    animation: fadeUp 0.8s 0.4s ease-out both;
+}
+.mockup {
+    width: 100%; border-radius: 14px; overflow: hidden;
+    border: 1px solid var(--border); background: #0c0c14;
+    box-shadow: 0 40px 80px -20px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.03);
+    transform: rotateX(4deg); transition: transform 0.4s;
+}
+.mockup:hover { transform: rotateX(0); }
+.mockup-bar {
+    display: flex; align-items: center; gap: 6px; padding: 10px 14px;
+    background: rgba(255,255,255,0.03); border-bottom: 1px solid var(--border);
+}
+.mockup-dot { width: 8px; height: 8px; border-radius: 50%; }
+.mockup-dot:nth-child(1) { background: #ff5f57; } .mockup-dot:nth-child(2) { background: #febc2e; } .mockup-dot:nth-child(3) { background: #28c840; }
+.mockup-url { margin-left: 12px; font-size: 11px; color: var(--text-dim); font-family: monospace; }
+.mockup-body {
+    display: grid; grid-template-columns: 1fr 260px; height: 340px;
+}
+.mockup-video { background: linear-gradient(135deg, #111118, #0e0e1a); display: flex; align-items: center; justify-content: center; position: relative; }
+.mockup-video-circle {
+    width: 80px; height: 80px; border-radius: 50%;
+    background: linear-gradient(135deg, var(--accent-dim), rgba(52,211,153,0.08));
+    border: 2px solid rgba(255,255,255,0.06);
+    display: flex; align-items: center; justify-content: center;
+}
+.mockup-video-circle::after { content: ''; width: 0; height: 0; border-left: 18px solid rgba(255,255,255,0.4); border-top: 11px solid transparent; border-bottom: 11px solid transparent; margin-left: 4px; }
+.mockup-panel { background: rgba(16,16,24,0.95); border-left: 1px solid var(--border); padding: 12px; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+.mp-card { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.04); border-radius: 8px; padding: 8px 10px; }
+.mp-label { font-size: 8px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-dim); margin-bottom: 5px; }
+.mp-val { font-size: 16px; font-weight: 700; color: #fff; }
+.mp-bar { height: 3px; background: rgba(255,255,255,0.06); border-radius: 2px; margin-top: 4px; overflow: hidden; }
+.mp-bar-fill { height: 100%; border-radius: 2px; }
+.mp-cue { background: linear-gradient(135deg, var(--accent-dim), rgba(139,92,246,0.06)); border: 1px solid rgba(124,92,252,0.12); border-radius: 8px; padding: 8px 10px; }
+.mp-cue-text { font-size: 11px; color: rgba(255,255,255,0.8); line-height: 1.4; }
+.mp-agents { display: flex; flex-direction: column; gap: 3px; }
+.mp-agent { display: flex; align-items: center; gap: 6px; font-size: 9px; color: var(--text-dim); }
+.mp-agent-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--green); }
+
+/* ── Sections ── */
+.section { max-width: 1080px; margin: 0 auto; padding: 100px 24px; }
+.section-tag {
+    font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 2px;
+    color: var(--accent); margin-bottom: 14px;
+}
+.section h2 { font-size: 36px; font-weight: 800; letter-spacing: -1px; margin-bottom: 16px; color: #fff; }
+.section .desc { font-size: 15px; color: var(--text-dim); line-height: 1.6; max-width: 520px; margin-bottom: 48px; }
+
+/* ── Capabilities ── */
+.cap-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--border); border-radius: var(--radius); overflow: hidden; }
+.cap {
+    background: var(--bg); padding: 32px 28px;
+    transition: background 0.25s;
+}
+.cap:hover { background: rgba(255,255,255,0.02); }
+.cap-icon {
+    width: 36px; height: 36px; border-radius: 10px; margin-bottom: 16px;
+    display: flex; align-items: center; justify-content: center;
+}
+.cap-icon svg { width: 18px; height: 18px; }
+.cap h3 { font-size: 15px; font-weight: 600; margin-bottom: 8px; color: #fff; }
+.cap p { font-size: 13px; line-height: 1.6; color: var(--text-dim); }
+.cap-tag {
+    display: inline-block; font-size: 10px; font-weight: 600; padding: 3px 8px;
+    border-radius: 4px; margin-top: 12px;
+}
+
+/* ── Pipeline ── */
+.pipeline { display: flex; flex-direction: column; align-items: center; gap: 0; }
+.pipe-node {
+    display: flex; align-items: center; gap: 14px;
+    padding: 14px 24px; min-width: 320px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    transition: border-color 0.2s;
+}
+.pipe-node:hover { border-color: rgba(124,92,252,0.25); }
+.pipe-num {
+    width: 28px; height: 28px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700; flex-shrink: 0;
+    background: var(--accent-dim); color: var(--accent);
+}
+.pipe-info { flex: 1; }
+.pipe-info h4 { font-size: 14px; font-weight: 600; color: #fff; }
+.pipe-info p { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+.pipe-line { width: 1px; height: 24px; background: var(--border); }
+.pipe-fan { display: flex; gap: 8px; align-items: stretch; }
+.pipe-fan-line { display: flex; flex-direction: column; align-items: center; }
+.pipe-fan-h { width: 100%; height: 1px; background: var(--border); }
+
+/* ── Tech ── */
+.tech-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.tech-chip {
+    padding: 10px 18px; border-radius: 10px;
+    background: var(--surface); border: 1px solid var(--border);
+    font-size: 13px; font-weight: 500; color: #fff;
+    transition: border-color 0.2s;
+}
+.tech-chip:hover { border-color: rgba(124,92,252,0.2); }
+.tech-chip span { display: block; font-size: 11px; color: var(--text-dim); margin-top: 2px; font-weight: 400; }
+
+/* ── Footer ── */
+footer {
+    text-align: center; padding: 48px 24px;
+    border-top: 1px solid var(--border); font-size: 13px; color: var(--text-dim);
+}
+footer a { color: var(--accent); }
+
+@media (max-width: 768px) {
+    nav { padding: 0 20px; }
+    .nav-links { display: none; }
+    .cap-grid { grid-template-columns: 1fr; }
+    .pipe-fan { flex-direction: column; align-items: center; }
+    .mockup-body { grid-template-columns: 1fr; }
+    .mockup-panel { display: none; }
+}
+</style>
+</head>
+<body>
+
+<nav>
+    <div class="logo"><b>Agent</b>ViewAR</div>
+    <div class="nav-links">
+        <a href="#capabilities">Capabilities</a>
+        <a href="#pipeline">Pipeline</a>
+        <a href="#stack">Stack</a>
+        <a href="/desktop/dashboard.html">Dashboard</a>
+    </div>
+    <a href="/desktop/" class="nav-cta">Start Interview</a>
+</nav>
+
+<section class="hero">
+    <div class="hero-glow"></div>
+    <div class="hero-glow-2"></div>
+    <div class="hero-pill"><div class="hero-pill-dot"></div>Built on Fetch.ai uAgents + ASI:One</div>
+    <h1>Interview coaching, driven by agents.</h1>
+    <p>Create a session, share the link with your candidate. Seven AI agents analyze their speech in real time and give you coaching cues, stress alerts, and follow-up questions — all overlaid on their video feed.</p>
+    <div class="hero-btns">
+        <a href="/desktop/" class="btn-main">Start as Interviewer</a>
+        <a href="/desktop/candidate.html" class="btn-ghost">Join as Candidate</a>
+    </div>
+
+    <div class="mockup-wrap">
+        <div class="mockup">
+            <div class="mockup-bar">
+                <div class="mockup-dot"></div><div class="mockup-dot"></div><div class="mockup-dot"></div>
+                <span class="mockup-url">localhost:8000/desktop — interviewer view</span>
+            </div>
+            <div class="mockup-body">
+                <div class="mockup-video">
+                    <div class="mockup-video-circle"></div>
+                </div>
+                <div class="mockup-panel">
+                    <div class="mp-card">
+                        <div class="mp-label">Speaking Pace</div>
+                        <div class="mp-val">127 <span style="font-size:11px;font-weight:400;color:var(--text-dim)">WPM</span></div>
+                        <div class="mp-bar"><div class="mp-bar-fill" style="width:64%;background:var(--accent)"></div></div>
+                    </div>
+                    <div class="mp-card">
+                        <div class="mp-label">Tension</div>
+                        <div class="mp-val">42<span style="font-size:11px;font-weight:400;color:var(--text-dim)">%</span></div>
+                        <div class="mp-bar"><div class="mp-bar-fill" style="width:42%;background:var(--green)"></div></div>
+                    </div>
+                    <div class="mp-cue">
+                        <div class="mp-label">Coaching Cue</div>
+                        <div class="mp-cue-text">Great composure — keep this rhythm.</div>
+                    </div>
+                    <div class="mp-card">
+                        <div class="mp-label">Agent Activity</div>
+                        <div class="mp-agents">
+                            <div class="mp-agent"><div class="mp-agent-dot"></div>SentimentAgent &mdash; stable</div>
+                            <div class="mp-agent"><div class="mp-agent-dot"></div>CoachAgent &mdash; asi_one</div>
+                            <div class="mp-agent"><div class="mp-agent-dot"></div>OrchestratorAgent &mdash; merged</div>
+                            <div class="mp-agent"><div class="mp-agent-dot"></div>MemoryAgent &mdash; no match</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="section" id="capabilities">
+    <div class="section-tag">Capabilities</div>
+    <h2>Not just another AI wrapper.</h2>
+    <div class="desc">Each agent runs independently, communicates through typed protocols, and makes its own decisions. The orchestrator resolves disagreements in real time.</div>
+
+    <div class="cap-grid">
+        <div class="cap">
+            <div class="cap-icon" style="background:var(--accent-dim);">
+                <svg viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v4m0 14v4m-9.5-9.5h4m14 0h4m-3.2-6.3-2.8 2.8m-10 10-2.8 2.8m0-15.6 2.8 2.8m10 10 2.8 2.8"/></svg>
+            </div>
+            <h3>Autonomous decisions</h3>
+            <p>SentimentAgent monitors tension trends and self-triggers intervention alerts. It decides when to act — no human prompt, no polling schedule.</p>
+            <span class="cap-tag" style="background:var(--accent-dim);color:#a78bfa;">Fetch.ai Protocols</span>
+        </div>
+        <div class="cap">
+            <div class="cap-icon" style="background:rgba(251,191,36,0.1);">
+                <svg viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2"><path d="M4 4h16v16H4z"/><path d="M9 9h6v6H9z"/><path d="M4 9h5m6 0h5M9 4v5m0 6v5m6-16v5m0 6v5"/></svg>
+            </div>
+            <h3>Agent negotiation</h3>
+            <p>Orchestrator collects from four agents and resolves conflicts. Sentiment can override Coach. Memory can adopt past strategies. Every decision is logged.</p>
+            <span class="cap-tag" style="background:rgba(251,191,36,0.1);color:#fbbf24;">Multi-agent</span>
+        </div>
+        <div class="cap">
+            <div class="cap-icon" style="background:rgba(52,211,153,0.1);">
+                <svg viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2"><path d="M12 2a7 7 0 017 7c0 5-7 13-7 13S5 14 5 9a7 7 0 017-7z"/><circle cx="12" cy="9" r="2.5"/></svg>
+            </div>
+            <h3>Cross-session memory</h3>
+            <p>MemoryAgent stores session patterns in ctx.storage and recalls similar interviews using distance matching on tension, pace, and filler count.</p>
+            <span class="cap-tag" style="background:rgba(52,211,153,0.1);color:#34d399;">ctx.storage</span>
+        </div>
+        <div class="cap">
+            <div class="cap-icon" style="background:rgba(251,191,36,0.1);">
+                <svg viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8m8 4H8m2-8H8"/></svg>
+            </div>
+            <h3>Resume-aware questions</h3>
+            <p>Upload a resume and ProfileAgent generates targeted follow-up questions connecting the candidate's experience to what they just said.</p>
+            <span class="cap-tag" style="background:rgba(251,191,36,0.1);color:#fbbf24;">ASI:One</span>
+        </div>
+        <div class="cap">
+            <div class="cap-icon" style="background:var(--accent-dim);">
+                <svg viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+            </div>
+            <h3>Real-time coaching</h3>
+            <p>CoachAgent calls ASI:One (asi1-mini) for contextual cues with a 3x3 rule matrix fallback. Rate-limited at 5s intervals to avoid LLM overload.</p>
+            <span class="cap-tag" style="background:var(--accent-dim);color:#a78bfa;">ASI:One asi1-mini</span>
+        </div>
+        <div class="cap">
+            <div class="cap-icon" style="background:rgba(52,211,153,0.1);">
+                <svg viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+            </div>
+            <h3>Sub-100ms transcription</h3>
+            <p>Groq Whisper (whisper-large-v3) with sentence-level batching, silence detection, and hallucination filtering. No laggy transcription loops.</p>
+            <span class="cap-tag" style="background:rgba(52,211,153,0.1);color:#34d399;">Groq Whisper</span>
+        </div>
+    </div>
+</section>
+
+<section class="section" id="pipeline">
+    <div class="section-tag">Agent Pipeline</div>
+    <h2>Seven agents. One Bureau.</h2>
+    <div class="desc">Agents communicate through typed Protocol messages. Each runs in its own event loop inside a single Fetch.ai Bureau on port 8100.</div>
+
+    <div class="pipeline">
+        <div class="pipe-node" style="border-color:rgba(52,211,153,0.2);"><div class="pipe-num" style="background:rgba(52,211,153,0.1);color:var(--green);">In</div><div class="pipe-info"><h4>Candidate Mic &rarr; Groq Whisper</h4><p>Candidate's AudioWorklet captures 16kHz PCM and forwards to gateway via WebSocket. Video goes peer-to-peer via WebRTC.</p></div></div>
+        <div class="pipe-line"></div>
+        <div class="pipe-node"><div class="pipe-num">1</div><div class="pipe-info"><h4>AnalysisAgent</h4><p>Polls gateway queue, computes pace/tension/fillers, fans out to all downstream</p></div></div>
+        <div class="pipe-line"></div>
+        <div class="pipe-fan">
+            <div class="pipe-node" style="min-width:0;flex:1;"><div class="pipe-num">2</div><div class="pipe-info"><h4>Sentiment</h4><p>Autonomous trend detection + alert escalation</p></div></div>
+            <div class="pipe-node" style="min-width:0;flex:1;"><div class="pipe-num">3</div><div class="pipe-info"><h4>Coach</h4><p>ASI:One cues with rule fallback</p></div></div>
+            <div class="pipe-node" style="min-width:0;flex:1;"><div class="pipe-num">4</div><div class="pipe-info"><h4>Profile</h4><p>Resume-aware questions</p></div></div>
+            <div class="pipe-node" style="min-width:0;flex:1;"><div class="pipe-num">5</div><div class="pipe-info"><h4>Memory</h4><p>ctx.storage recall</p></div></div>
+        </div>
+        <div class="pipe-line"></div>
+        <div class="pipe-node" style="border-color:rgba(251,191,36,0.2);"><div class="pipe-num" style="background:rgba(251,191,36,0.1);color:var(--amber);">6</div><div class="pipe-info"><h4>OrchestratorAgent</h4><p>Collects all inputs, resolves conflicts, logs negotiation reasoning</p></div></div>
+        <div class="pipe-line"></div>
+        <div class="pipe-node"><div class="pipe-num">7</div><div class="pipe-info"><h4>BroadcasterAgent</h4><p>POSTs final merged payload to gateway &rarr; WebSocket &rarr; interviewer's HUD overlay</p></div></div>
+    </div>
+</section>
+
+<section class="section" id="stack">
+    <div class="section-tag">Stack</div>
+    <h2>Built with</h2>
+    <div class="tech-row">
+        <div class="tech-chip">Fetch.ai uAgents<span>Protocols, ctx.storage, Agentverse, Bureau</span></div>
+        <div class="tech-chip">ASI:One API<span>asi1-mini model routing</span></div>
+        <div class="tech-chip">Groq Whisper<span>whisper-large-v3</span></div>
+        <div class="tech-chip">FastAPI<span>WebSocket gateway</span></div>
+        <div class="tech-chip">WebRTC<span>Peer-to-peer video + signaling</span></div>
+        <div class="tech-chip">AudioWorklet<span>16kHz PCM browser capture</span></div>
+        <div class="tech-chip">Python<span>async backend</span></div>
+    </div>
+</section>
+
+<footer>
+    <b>Agent</b>ViewAR &mdash; built with <a href="https://fetch.ai" target="_blank">Fetch.ai</a>
+</footer>
+
+</body>
+</html>

@@ -1,50 +1,13 @@
-# Environment
 .env
-*.env
-!.env.sample
-
-# Python
 __pycache__/
 *.py[cod]
-*$py.class
 *.so
-.Python
-env/
+.venv/
 venv/
-ENV/
-build/
-dist/
 *.egg-info/
-
-# ChromaDB
 chroma_data/
-*.db
-
-# Logs
 *.log
-
-# OS
 .DS_Store
-Thumbs.db
-
-# IDE
 .vscode/
 .idea/
-*.swp
-*.swo
-
-# Docker
-.dockerignore
-
-# Node
 node_modules/
-package-lock.json
-
-# Temp
-*.tmp
-*.temp
-.env
-config.py
-*.json
-*.key
-api_keys.txt

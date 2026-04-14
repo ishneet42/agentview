@@ -1,380 +1,81 @@
-# InterViewAR — Quest 3 WebXR HUD + Warp Dashboard
+# AgentViewAR — Multi-Agent Interview Coaching
 
-**CalHacks Project**: Empathy-driven VR interview coaching system that helps recruiters detect and respond to candidate stress signals in real time, powered by Groq Whisper + LLaMA, FastAPI,Chroma DB, and Meta Quest 3 WebXR. Shows the analysis in an interactive dashboard and gives the transcription and summary of the interview. 
+Real-time interview coaching powered by **Fetch.ai uAgents**, **ASI:One**, and **Groq Whisper**.
 
-## Overview
-
-Recurte NeuroLens provides **live, non-intrusive feedback** during presentations or interviews through:
-
-- **Quest 3 WebXR HUD**: Floating billboard showing Pace (WPM), Tension (0-1), names and ≤12-word coaching cues. display of pace, stress, and micro-feedback cues (“slow your tone,” “pause to reassure”)
-- **Interactive Dashboard:** Displays trends in stress levels, recovery rate, and interviewer response effectiveness
-- **Parallel Multi-Agent System**: Wroq orchestrating STT, feature extraction, tension scoring, and rule-based coaching
-
+Seven autonomous agents analyze speech, detect stress, generate coaching cues, and negotiate decisions — all in real time through your browser.
 
 ## Architecture
 
 ```
-Quest 3 Mic → Gateway (FastAPI/WebSocket) → uAgents Pipeline → HUD Updates
-                                                 │
-                                                 ├─ Ingress Agent
-                                                 ├─ STT Agent - Whisper
-                                                 ├─ Feature Agent (60s rolling windows)
-                                                 ├─ TriggerWord Agent (filler detection)
-                                                 ├─ Tension Agent (ProsodyLite scorer)
-                                                 ├─ Coach Agent (3×3 rule matrix)
-                                                 └─ Broadcaster Agent → Quest HUD + Warp Terminal
+Browser Mic → WebSocket → Groq Whisper STT → Fetch.ai Agent Pipeline → WebSocket → Browser HUD
+
+Agent Pipeline (Bureau on port 8100):
+  AnalysisAgent ──┬── SentimentAgent ──┐
+                  ├── CoachAgent ──────┤
+                  ├── ProfileAgent ────┤── OrchestratorAgent → BroadcasterAgent → HUD
+                  └── MemoryAgent ─────┘
 ```
 
-### Key Components
+## Fetch.ai Features
 
-#### 1. **FastAPI Gateway** (`backend/gateway.py`)
-- `/ws/audio`: Accepts 16kHz PCM/Opus from Quest mic
-- `/ws/hud`: Sends compact JSON updates every 1-2s
-- `POST /start_session`: Create session, optional ASI:One orchestration
-- `POST /end_session/{session_id}`: Save aggregates to Chroma
+| Feature | Usage |
+|---------|-------|
+| **Protocols** | 6 typed protocols define agent communication contracts |
+| **ctx.storage** | Persistent key-value store for cross-session memory |
+| **Agentverse** | All agents registered for discovery on agentverse.ai |
+| **Bureau** | Runs 7 agents in a single coordinated process |
+| **Agent messaging** | Typed `Model` messages via `ctx.send()` |
 
-#### 2. **Fetch.ai uAgents** (Parallel, No LLMs)
+## ASI:One Features
 
-| Agent | Port | Function |
-|-------|------|----------|
-| **Ingress** | 8001 | Receives audio frames, publishes to topic |
-| **STT** | 8002 | Deepgram streaming → token streams |
-| **Feature** | 8003 | Rolling 60s windows → pace_wpm, pause_ratio, loudness_var, pitch_instability |
-| **TriggerWord** | 8004 | Scans 14-word filler lexicon → trigger_rate_per_min |
-| **Tension** | 8005 | ProsodyLite scorer → tension [0,1] via sigmoid |
-| **Coach** | 8006 | 3×3 matrix (Pace × Tension) → ≤12-word cue, 2-3s cooldown |
-| **Broadcaster** | 8007 | Merges metrics → pushes to gateway |
+| Feature | Usage |
+|---------|-------|
+| **Model routing** | `asi1-mini` for CoachAgent (fast cues) and ProfileAgent (resume questions) |
+| **Chat completions** | Contextual coaching and question generation |
 
-#### 3. **WebXR Frontend** (`frontend/`)
-- Three.js billboard at ~1.5m, head-locked fallback
-- React Canvas: 2 bars (Pace, Tension), 60s sparkline
-- designed at figma 
-- Mic: `getUserMedia(16kHz)` → WebSocket
-- Cue fades if unchanged >5s
+## Agentic AI Patterns
 
-#### 4. **Warp Terminal HUD** (`warp_hud.py`)
-- Rich library: live Pace/Tension/Cue display
-- shows the suggestions and next questions
+- **Autonomy** — SentimentAgent self-triggers intervention alerts without being asked
+- **Negotiation** — OrchestratorAgent resolves conflicts between agents with logged reasoning
+- **Memory** — MemoryAgent recalls similar past sessions using distance matching
+- **Adaptation** — ProfileAgent tailors questions to uploaded resume content
 
-#### 5. **Storage** (`backend/storage.py`)
-- **Chroma**: Session aggregates only (avg/peak tension, avg pace, top trigger rate)
-- **No per-point timestamps** — only rolling in-memory buffers
-
-## Metrics & Rules
-
-### Pace (WPM)
-- **Target**: 105-155 WPM
-- **Below 105**: "Increase pace slightly."
-- **Above 155**: "Pause two seconds; breathe."
-
-### Tension (0-1)
-- **Target**: 0.35-0.60
-- **Formula**: `sigmoid( 0.3×pace_dev + 0.25×pause_ratio + 0.25×cap(trigger_rate,20) + 0.15×loudness_var + 0.05×pitch_instability )`
-- **Above 0.65**: "Breathe, slow cadence."
-- **Below 0.30**: "Add a bit more energy."
-
-### Filler Lexicon (Editable)
-`["um", "uh", "umm", "erm", "ah", "aah", "hmm", "like", "you know", "sort of", "kind of", "actually", "basically", "sorry"]`
-
-### 3×3 Coaching Matrix
-
-| Pace / Tension | Low (<0.30) | Ok (0.35-0.60) | High (>0.65) |
-|----------------|-------------|----------------|--------------|
-| **Slow (<105)** | "Increase pace slightly." | "Good calm tone. Increase pace." | "Breathe. Then increase pace." |
-| **Ok (105-155)** | "Add a bit more energy." | "Great composure—keep this rhythm." | "Breathe, slow cadence." |
-| **Fast (>155)** | "Slow down slightly." | "Good energy. Slow down slightly." | "Pause two seconds; breathe." |
-
-## Setup
-
-### Prerequisites
-- **Python 3.11+**
-- **Docker & Docker Compose**
-- **Node.js** (for serving frontend)
-- **Meta Quest 3** with browser
-- Groq- api
-
-
-### Installation
-
-1. **Clone and navigate**
-   ```bash
-   git clone <repo-url>
-   cd recurte-neurolens
-   ```
-
-2. **Configure environment**
-   ```bash
-   cp .env.sample .env
-   # Edit .env and add your DEEPGRAM_API_KEY
-   ```
-
-3. **Install dependencies**
-   ```bash
-   # Backend
-   pip install -r backend/requirements.txt
-
-   # Terminal HUD
-   pip install rich websockets
-
-   # Optional: Camera preview
-   pip install opencv-python
-   ```
-
-4. **Build Docker images**
-   ```bash
-   docker-compose build
-   ```
-
-## Running the System
-
-
-### Manual
-
-**Terminal 1 - Backend:**
-```bash
-docker-compose up
-```
-
-**Terminal 2 - Frontend Server:**
-```bash
-cd frontend
-npx serve -l 5500
-```
-
-**Terminal 3 - Warp HUD:**
-```bash
-python3 warp_hud.py
-
-# With camera preview (for judges)
-python3 warp_hud.py --camera
-
-```
-**terminal 4 - dash board
-showing the sessions and metrics 
-
-**Quest 3:**
-1. Open browser
-2. Navigate to `http://<laptop-ip>:5500`
-3. Click "Start Session"
-4. Allow microphone access
-5. Enter VR mode
-
-## Usage
-
-### Starting a Session
-
-**Via API:**
-```bash
-curl -X POST http://localhost:8000/start_session \
-  -H "Content-Type: application/json" \
-  -d '{"use_asi_one": false}'
-```
-
-**Response:**
-```json
-{
-  "session_id": "abc123",
-  "status": "active",
-  "asi_orchestrated": false
-}
-```
-
-### Ending a Session
+## Quick Start
 
 ```bash
-curl -X POST http://localhost:8000/end_session/abc123
-```
+cp .env.sample .env
+# Add your GROQ_API_KEY and ASI_ONE_API_KEY
 
-**Response:**
-```json
-{
-  "status": "completed",
-  "aggregates": {
-    "session_id": "abc123",
-    "avg_pace": 125.3,
-    "peak_pace": 178.2,
-    "avg_tension": 0.42,
-    "peak_tension": 0.73,
-    "top_trigger_rate": 8.5,
-    "avg_trigger_rate": 3.2
-  }
-}
-```
-
-### Monitoring
-
-**Gateway health:**
-```bash
-curl http://localhost:8000/
-```
-
-**Agent logs:**
-```bash
-docker-compose logs -f stt_agent
-docker-compose logs -f tension_agent
-docker-compose logs -f coach_agent
+./start_desktop.sh
+# Open http://localhost:8000/desktop
 ```
 
 ## Project Structure
 
 ```
-recurte-neurolens/
 ├── backend/
-│   ├── gateway.py              # FastAPI + WebSocket gateway
-│   ├── storage.py              # Chroma session aggregates
-│   ├── requirements.txt
-│   ├── Dockerfile
-│   └── agents/
-│       ├── ingress_agent.py    # Audio receiver
-│       ├── stt_agent.py        # Deepgram STT
-│       ├── feature_agent.py    # Rolling window metrics
-│       ├── trigger_agent.py    # Filler word detector
-│       ├── tension_agent.py    # ProsodyLite scorer
-│       ├── coach_agent.py      # Rule-based coach (3×3 matrix)
-│       └── broadcaster_agent.py # HUD merger
-├── frontend/
-│   ├── index.html              # Quest 3 WebXR page
-│   ├── app.js                  # Three.js HUD + WebSocket
-│   └── style.css
-├── warp_hud.py                 # Rich terminal HUD
-├── workflows.yaml              # Warp workflows
-├── docker-compose.yml
-├── .env.sample
-└── README.md
+│   ├── gateway.py          FastAPI server (WebSocket + REST)
+│   ├── fetch_agents.py     7 Fetch.ai uAgents with Protocols
+│   └── groq_stt.py         Groq Whisper speech-to-text
+├── desktop/
+│   └── index.html          Browser frontend (webcam + HUD)
+├── start_desktop.sh        Launch script
+├── requirements-desktop.txt
+└── .env.sample
 ```
 
-## Technical Details
+## Agents
 
-### Audio Processing
-- **Sample Rate**: 16 kHz
-- **Format**: PCM Int16
-- **Streaming**: ~50ms chunks via WebSocket
-- **STT**: Deepgram Nova-2 with interim results
-
-### Rolling Windows (60s, In-Memory)
-- **Token Buffer**: Last 60s of word timestamps → pace_wpm
-- **Audio Metrics**: Last 60s of RMS/pitch → loudness_var, pitch_instability
-- **Trigger Buffer**: Last 60s of filler words → trigger_rate_per_min
-- **No Persistence**: Only session aggregates saved to Chroma
-
-### Tension Scoring (ProsodyLite)
-
-```python
-# Normalize components
-pace_dev = abs(pace - 130) / 130
-trigger_norm = min(trigger_rate / 20, 1.0)
-
-# Weighted sum
-weighted = (
-    0.30 × pace_dev +
-    0.25 × pause_ratio +
-    0.25 × trigger_norm +
-    0.15 × loudness_var +
-    0.05 × pitch_instability
-)
-
-# Sigmoid mapping to [0,1]
-tension = sigmoid((weighted - 0.5) × 6)
-```
-
-### HUD Update Frequency
-- **Target**: 1-2 seconds
-- **Mechanism**: Broadcaster Agent pushes on 1.5s interval + event-driven
-- **Payload**: ~200 bytes JSON
-
-## Optional: ASI:One Orchestration
-
-If `ASI_API_KEY` is provided, the system can delegate agent orchestration to ASI:One:
-
-```bash
-curl -X POST http://localhost:8000/start_session \
-  -H "Content-Type: application/json" \
-  -d '{"use_asi_one": true}'
-```
-
-**ASI:One Plan**:
-1. Fan out: STT, Feature, TriggerWord (parallel)
-2. Route to: Tension Agent
-3. Route to: Coach Agent
-4. Route to: Broadcaster Agent
-
-## Development
-
-### Running Agents Locally
-
-```bash
-cd backend
-
-# Terminal 1 - Gateway
-python gateway.py
-
-# Terminal 2 - Ingress
-python agents/ingress_agent.py
-
-
-# ... (repeat for each agent)
-```
-
-### Editing Filler Lexicon
-
-Edit `backend/agents/trigger_agent.py`:
-
-```python
-FILLER_LEXICON = {
-    "um", "uh", "umm",  # Add your fillers here
-    "like", "you know",
-    # ...
-}
-```
-
-### Customizing Coach Matrix
-
-Edit `backend/agents/coach_agent.py`:
-
-```python
-COACHING_MATRIX = {
-    ("slow", "low"): [
-        "Your custom cue here.",  # ≤12 words
-    ],
-    # ...
-}
-```
-
-
-
-## Troubleshooting
-
-**Issue**: Quest mic not working
-**Fix**: Ensure HTTPS (or localhost exception) for `getUserMedia`
-
-
-**Issue**: Agents not communicating
-**Fix**: Verify all agents are running and check `docker-compose ps`
-
-**Issue**: HUD not updating
-**Fix**: Check WebSocket connections in browser console, verify gateway logs
-
-**Issue**: High latency
-**Fix**: Reduce audio chunk size, check network latency to gateway
-
-## Performance
-
-- **HUD Latency**: <500ms (audio → cue)
-- **Agent Pipeline**: ~100ms per stage
-- **Memory**: ~50MB per agent, ~200MB total
-- **CPU**: <20% on modern laptop (8 agents)
+| # | Agent | Protocol | Role |
+|---|-------|----------|------|
+| 1 | AnalysisAgent | InterviewAnalysis | Polls transcripts, computes pace/tension, fans out |
+| 2 | SentimentAgent | SentimentMonitoring | Autonomous trend detection + intervention |
+| 3 | CoachAgent | Coaching | ASI:One coaching cues with rule-matrix fallback |
+| 4 | ProfileAgent | CandidateProfile | Resume-aware question generation via ASI:One |
+| 5 | MemoryAgent | SessionMemory | Cross-session learning via ctx.storage |
+| 6 | OrchestratorAgent | Orchestration | Multi-agent negotiation + conflict resolution |
+| 7 | BroadcasterAgent | — | Delivers merged HUD payload to gateway |
 
 ## License
 
-MIT License - CalHacks 2025
-
-## Credits
-
-- **Groq**: uAgents framework
-- **Three.js**: WebXR rendering
-- **Rich**: Terminal UI
-
----
-
-**Built for CalHacks 2025**
-InterViewAR — Real-time speech coaching without leaving VR
+MIT

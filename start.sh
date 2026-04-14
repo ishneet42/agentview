@@ -1,61 +1,44 @@
-#!/bin/bash
-
-# Recurte NeuroLens Startup Script
-# Starts gateway, all agents, and terminal HUD
+#!/usr/bin/env bash
+# Container entrypoint — runs Fetch.ai Bureau + FastAPI gateway in one process group.
+# If either dies, the container exits so the platform (Fly/Render/etc.) restarts us.
 
 set -e
+cd "$(dirname "$0")"
 
-echo "🚀 Starting Recurte NeuroLens..."
-echo ""
+PORT="${PORT:-8000}"
+DEMO_MODE="${DEMO_MODE:-false}"
 
-# Check for .env file
-if [ ! -f .env ]; then
-    echo "⚠️  .env file not found!"
-    echo "Please copy .env.sample to .env and add your DEEPGRAM_API_KEY"
-    exit 1
-fi
+cd backend
 
-# Check for DEEPGRAM_API_KEY
-if ! grep -q "DEEPGRAM_API_KEY=.*[a-zA-Z0-9]" .env; then
-    echo "⚠️  DEEPGRAM_API_KEY not set in .env"
-    echo "Please add your Deepgram API key to .env"
-    exit 1
-fi
-
-# Start Docker services
-echo "📦 Starting Docker services (gateway + agents)..."
-docker-compose up -d
-
-# Wait for services to be ready
-echo "⏳ Waiting for services to start..."
-sleep 5
-
-# Check health
-echo "🏥 Checking gateway health..."
-if curl -s http://localhost:8000/ > /dev/null; then
-    echo "✅ Gateway is running"
+if [ "$DEMO_MODE" = "false" ]; then
+    echo "Starting Fetch.ai Bureau..."
+    python3 fetch_agents.py &
+    AGENTS_PID=$!
+    sleep 2
 else
-    echo "❌ Gateway failed to start"
-    docker-compose logs gateway
-    exit 1
+    echo "DEMO_MODE=true — skipping Bureau"
+    AGENTS_PID=""
 fi
 
-# Show running services
-echo ""
-echo "📊 Running services:"
-docker-compose ps
+echo "Starting gateway on :$PORT"
+python3 -m uvicorn gateway:app --host 0.0.0.0 --port "$PORT" &
+GATEWAY_PID=$!
 
-echo ""
-echo "✅ Backend ready!"
-echo ""
-echo "Next steps:"
-echo "1. Start terminal HUD:"
-echo "   python3 warp_hud.py"
-echo ""
-echo "2. Serve Quest 3 frontend (in new terminal):"
-echo "   cd frontend && npx serve -l 5500"
-echo ""
-echo "3. Open Quest 3 browser to:"
-echo "   http://$(ipconfig getifaddr en0 2>/dev/null || hostname -I | awk '{print $1}'):5500"
-echo ""
-echo "To stop: docker-compose down"
+# Forward SIGTERM/SIGINT to children so the platform can shut us down cleanly.
+term() {
+    [ -n "$AGENTS_PID" ] && kill -TERM "$AGENTS_PID" 2>/dev/null || true
+    kill -TERM "$GATEWAY_PID" 2>/dev/null || true
+}
+trap term TERM INT
+
+# Exit as soon as either process exits (container restarts).
+if [ -n "$AGENTS_PID" ]; then
+    wait -n "$GATEWAY_PID" "$AGENTS_PID"
+else
+    wait "$GATEWAY_PID"
+fi
+EXIT_CODE=$?
+
+term
+wait 2>/dev/null || true
+exit $EXIT_CODE

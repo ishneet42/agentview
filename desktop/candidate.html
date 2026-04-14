@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AgentViewAR — Join Interview</title>
+<style>
+:root {
+    --bg: #06060b;
+    --surface: rgba(255,255,255,0.025);
+    --border: rgba(255,255,255,0.06);
+    --text: #c9cdd3;
+    --text-dim: rgba(255,255,255,0.38);
+    --accent: #7c5cfc;
+    --accent-dim: rgba(124,92,252,0.12);
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: var(--font); background: var(--bg); color: var(--text); height: 100vh; overflow: hidden; -webkit-font-smoothing: antialiased; }
+
+.app {
+    height: 100vh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; position: relative;
+}
+
+/* ── Join screen ── */
+.join-screen {
+    display: flex; flex-direction: column; align-items: center; gap: 24px;
+    animation: fadeUp 0.5s ease-out;
+}
+.join-logo { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
+.join-logo b { color: var(--accent); }
+.join-title { font-size: 28px; font-weight: 800; color: #fff; letter-spacing: -0.5px; }
+.join-sub { font-size: 14px; color: var(--text-dim); max-width: 360px; text-align: center; line-height: 1.5; }
+
+.code-input {
+    width: 240px; padding: 14px 20px; border-radius: 12px;
+    background: var(--surface); border: 1px solid var(--border);
+    color: #fff; font-family: 'SF Mono', Monaco, monospace; font-size: 22px;
+    text-align: center; letter-spacing: 6px; text-transform: uppercase;
+    outline: none; transition: border-color 0.2s;
+}
+.code-input:focus { border-color: rgba(124,92,252,0.4); }
+.code-input::placeholder { letter-spacing: 2px; font-size: 14px; color: var(--text-dim); }
+
+.join-btn {
+    padding: 12px 36px; border-radius: 10px; border: none;
+    background: var(--accent); color: #fff; font-family: var(--font);
+    font-size: 14px; font-weight: 600; cursor: pointer;
+    transition: all 0.2s; box-shadow: 0 2px 16px rgba(124,92,252,0.25);
+}
+.join-btn:hover { box-shadow: 0 4px 28px rgba(124,92,252,0.35); transform: translateY(-1px); }
+.join-btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-shadow: none; }
+
+.join-error { font-size: 12px; color: var(--red); min-height: 16px; }
+
+.consent {
+    max-width: 420px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 14px 16px; font-size: 12px; line-height: 1.55;
+    color: var(--text-dim); text-align: left;
+}
+.consent b { color: #fff; font-weight: 600; }
+.consent ul { margin: 8px 0 10px 18px; }
+.consent li { margin: 2px 0; }
+.consent-check { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; color: var(--text); }
+.consent-check input { margin-top: 3px; accent-color: var(--accent); }
+.consent-check span { font-size: 12px; }
+
+/* ── Live screen ── */
+.live-screen { display: none; width: 100%; height: 100%; position: relative; }
+
+.candidate-video {
+    width: 100%; height: 100%; object-fit: cover;
+    transform: scaleX(-1); background: #000;
+}
+
+.status-bar {
+    position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 20px; border-radius: 12px;
+    background: rgba(6,6,11,0.8); backdrop-filter: blur(16px);
+    border: 1px solid var(--border);
+}
+.status-dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--green);
+    animation: pulse 2s infinite;
+}
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+.status-label { font-size: 13px; font-weight: 500; color: #fff; }
+.status-detail { font-size: 11px; color: var(--text-dim); }
+
+.bottom-bar {
+    position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 12px;
+}
+.ctrl-btn {
+    width: 48px; height: 48px; border-radius: 50%;
+    border: none; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.15s;
+}
+.ctrl-btn svg { width: 20px; height: 20px; }
+.ctrl-btn.mute-btn {
+    background: var(--surface); border: 1px solid var(--border); color: #fff;
+}
+.ctrl-btn.mute-btn.muted { background: rgba(248,113,113,0.15); border-color: rgba(248,113,113,0.3); color: var(--red); }
+.ctrl-btn.cam-btn {
+    background: var(--surface); border: 1px solid var(--border); color: #fff;
+}
+.ctrl-btn.cam-btn.off { background: rgba(248,113,113,0.15); border-color: rgba(248,113,113,0.3); color: var(--red); }
+.ctrl-btn.leave-btn {
+    background: rgba(248,113,113,0.9); color: #fff;
+}
+.ctrl-btn.leave-btn:hover { background: var(--red); }
+
+.self-label {
+    position: absolute; bottom: 88px; left: 50%; transform: translateX(-50%);
+    font-size: 11px; color: var(--text-dim);
+    padding: 4px 12px; border-radius: 6px;
+    background: rgba(6,6,11,0.6); backdrop-filter: blur(8px);
+}
+
+@keyframes fadeUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+</style>
+</head>
+<body>
+<div class="app">
+
+    <!-- Join screen -->
+    <div class="join-screen" id="joinScreen">
+        <div class="join-logo"><b>Agent</b>ViewAR</div>
+        <div class="join-title">Join Interview</div>
+        <div class="join-sub">Enter the session code from your interviewer to connect your camera and microphone.</div>
+        <input class="code-input" id="codeInput" type="text" maxlength="6" placeholder="CODE" autofocus>
+
+        <div class="consent">
+            <b>Before you join</b>
+            <ul>
+                <li>Your <b>camera and microphone</b> will stream to the interviewer in real time.</li>
+                <li>Your <b>speech is transcribed</b> by Groq Whisper to power live coaching cues.</li>
+                <li>Transcripts and speech metrics (pace, tension) are processed by AI agents during the session.</li>
+                <li>You can leave at any time using the button in the bottom-right.</li>
+            </ul>
+            <label class="consent-check">
+                <input type="checkbox" id="consentBox">
+                <span>I understand and consent to recording and AI processing for this interview.</span>
+            </label>
+        </div>
+
+        <button class="join-btn" id="joinBtn" onclick="joinSession()" disabled>Join session</button>
+        <div class="join-error" id="joinError"></div>
+    </div>
+
+    <!-- Live screen -->
+    <div class="live-screen" id="liveScreen">
+        <video class="candidate-video" id="selfVideo" autoplay muted playsinline></video>
+
+        <div class="status-bar">
+            <div class="status-dot" id="statusDot"></div>
+            <span class="status-label" id="statusLabel">Connected</span>
+            <span class="status-detail" id="statusDetail"></span>
+        </div>
+
+        <div class="self-label">Your camera — the interviewer sees this feed</div>
+
+        <div class="bottom-bar">
+            <button class="ctrl-btn mute-btn" id="muteBtn" onclick="toggleMute()" title="Toggle microphone">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+            </button>
+            <button class="ctrl-btn cam-btn" id="camBtn" onclick="toggleCam()" title="Toggle camera">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15.75 10.5l4.72-4.72a.75.75 0 011.28.53v11.38a.75.75 0 01-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 002.25-2.25v-9A2.25 2.25 0 0013.5 5.25h-9A2.25 2.25 0 002.25 7.5v9A2.25 2.25 0 004.5 18.75z"/></svg>
+            </button>
+            <button class="ctrl-btn leave-btn" onclick="leaveSession()" title="Leave session">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3-3h-12m12 0l-3-3m3 3l-3 3"/></svg>
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+const WS_P = location.protocol === 'https:' ? 'wss:' : 'ws:';
+const HOST = location.port === '8000' ? location.host : location.hostname + ':8000';
+const WS_URL = `${WS_P}//${HOST}`;
+const HTTP_URL = `${location.protocol}//${HOST}`;
+
+let signalWs, audioWs, stream, actx, worklet, pc;
+let isMuted = false, isCamOff = false;
+let iceServers = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' }
+];
+const $ = id => document.getElementById(id);
+
+async function loadIceServers() {
+    try {
+        const r = await fetch(`${HTTP_URL}/ice-servers`);
+        if (r.ok) {
+            const d = await r.json();
+            if (Array.isArray(d.iceServers) && d.iceServers.length) iceServers = d.iceServers;
+        }
+    } catch (e) { /* fall back to STUN-only defaults */ }
+}
+
+// Check for session code + signed join token in URL params
+const urlParams = new URLSearchParams(location.search);
+const urlCode = urlParams.get('session') || urlParams.get('code');
+const joinToken = urlParams.get('t') || '';
+if (urlCode) {
+    $('codeInput').value = urlCode.toUpperCase();
+}
+
+// Auto-join if code is complete
+$('codeInput').addEventListener('input', e => {
+    e.target.value = e.target.value.toUpperCase().replace(/[^A-F0-9]/g, '');
+    $('joinError').textContent = '';
+});
+$('codeInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !$('joinBtn').disabled) joinSession();
+});
+
+// Join button enabled only when code is 6 chars AND consent is checked
+function updateJoinEnabled() {
+    const codeOk = $('codeInput').value.trim().length === 6;
+    const consented = $('consentBox').checked;
+    $('joinBtn').disabled = !(codeOk && consented);
+}
+$('codeInput').addEventListener('input', updateJoinEnabled);
+$('consentBox').addEventListener('change', updateJoinEnabled);
+updateJoinEnabled();
+
+async function joinSession() {
+    const code = $('codeInput').value.trim().toUpperCase();
+    if (code.length !== 6) {
+        $('joinError').textContent = 'Enter a 6-character session code';
+        return;
+    }
+    if (!$('consentBox').checked) {
+        $('joinError').textContent = 'Please consent to continue';
+        return;
+    }
+
+    $('joinBtn').disabled = true;
+    $('joinError').textContent = '';
+
+    // Verify session exists
+    try {
+        const r = await fetch(`${HTTP_URL}/session/${code}/status`);
+        if (!r.ok) {
+            $('joinError').textContent = 'Session not found — check the code';
+            $('joinBtn').disabled = false;
+            return;
+        }
+    } catch (e) {
+        $('joinError').textContent = 'Cannot reach server';
+        $('joinBtn').disabled = false;
+        return;
+    }
+
+    // Fetch ICE servers (STUN + TURN if configured) before creating peer connection
+    await loadIceServers();
+
+    // Get camera + mic
+    try {
+        stream = await navigator.mediaDevices.getUserMedia({
+            video: { width: 1280, height: 720, facingMode: 'user' },
+            audio: { sampleRate: 16000, channelCount: 1, echoCancellation: true, noiseSuppression: true }
+        });
+    } catch (e) {
+        $('joinError').textContent = 'Camera/mic access denied';
+        $('joinBtn').disabled = false;
+        return;
+    }
+
+    // Show live screen
+    $('joinScreen').style.display = 'none';
+    $('liveScreen').style.display = 'block';
+    $('selfVideo').srcObject = stream;
+    $('statusLabel').textContent = 'Connecting...';
+    $('statusDot').style.background = 'var(--amber)';
+
+    // Set up WebRTC
+    setupPeerConnection(code);
+
+    // Set up audio forwarding to gateway (for STT)
+    setupAudioForwarding(stream);
+
+    // Connect signaling
+    connectSignaling(code);
+}
+
+function setupPeerConnection(code) {
+    pc = new RTCPeerConnection({ iceServers });
+
+    // Add all tracks from stream to peer connection
+    stream.getTracks().forEach(track => pc.addTrack(track, stream));
+
+    // Send ICE candidates to interviewer via signaling
+    pc.onicecandidate = e => {
+        if (e.candidate && signalWs?.readyState === 1) {
+            signalWs.send(JSON.stringify({
+                type: 'ice-candidate',
+                candidate: e.candidate.toJSON()
+            }));
+        }
+    };
+
+    pc.onconnectionstatechange = () => {
+        const state = pc.connectionState;
+        if (state === 'connected') {
+            $('statusLabel').textContent = 'Connected to interviewer';
+            $('statusDot').style.background = 'var(--green)';
+            $('statusDot').style.animation = 'pulse 2s infinite';
+        } else if (state === 'disconnected' || state === 'failed') {
+            $('statusLabel').textContent = 'Connection lost';
+            $('statusDot').style.background = 'var(--red)';
+            $('statusDot').style.animation = 'none';
+        }
+    };
+}
+
+function connectSignaling(code) {
+    const tokQs = joinToken ? `&token=${encodeURIComponent(joinToken)}` : '';
+    signalWs = new WebSocket(`${WS_URL}/ws/signal/${code}?role=candidate${tokQs}`);
+
+    signalWs.onopen = () => {
+        $('statusDetail').textContent = `Session ${code}`;
+    };
+
+    signalWs.onmessage = async (e) => {
+        const msg = JSON.parse(e.data);
+
+        if (msg.type === 'peer_joined' && msg.role === 'interviewer') {
+            // Interviewer is here — create and send offer
+            await createAndSendOffer();
+        }
+
+        if (msg.type === 'answer') {
+            await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+        }
+
+        if (msg.type === 'ice-candidate' && msg.candidate) {
+            try {
+                await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+            } catch (e) {}
+        }
+
+        if (msg.type === 'peer_left' && msg.role === 'interviewer') {
+            $('statusLabel').textContent = 'Interviewer disconnected';
+            $('statusDot').style.background = 'var(--amber)';
+            $('statusDot').style.animation = 'none';
+        }
+    };
+
+    signalWs.onclose = () => {
+        $('statusLabel').textContent = 'Signal lost — reconnecting...';
+        $('statusDot').style.background = 'var(--red)';
+        setTimeout(() => connectSignaling(code), 3000);
+    };
+}
+
+async function createAndSendOffer() {
+    try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        signalWs.send(JSON.stringify({
+            type: 'offer',
+            sdp: pc.localDescription.toJSON()
+        }));
+        $('statusLabel').textContent = 'Waiting for interviewer...';
+    } catch (e) {
+        console.error('Offer creation failed:', e);
+    }
+}
+
+function setupAudioForwarding(s) {
+    // Fork audio to gateway for STT analysis (separate from WebRTC audio)
+    actx = new AudioContext({ sampleRate: 16000 });
+    const code = `class P extends AudioWorkletProcessor{constructor(){super();this.b=[];this.s=800}process(i){const c=i[0];if(!c||!c[0])return true;const d=c[0];for(let i=0;i<d.length;i++)this.b.push(d[i]);while(this.b.length>=this.s){const ch=this.b.splice(0,this.s);const a=new Int16Array(ch.length);for(let i=0;i<ch.length;i++){const v=Math.max(-1,Math.min(1,ch[i]));a[i]=v<0?v*0x8000:v*0x7FFF}this.port.postMessage(a.buffer,[a.buffer])}return true}}registerProcessor('p',P);`;
+    const u = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
+    actx.audioWorklet.addModule(u).then(() => {
+        URL.revokeObjectURL(u);
+        const src = actx.createMediaStreamSource(s);
+        worklet = new AudioWorkletNode(actx, 'p');
+        worklet.port.onmessage = e => {
+            if (audioWs?.readyState === 1) audioWs.send(e.data);
+        };
+        src.connect(worklet);
+        // Don't connect to destination — we don't want to hear ourselves
+    });
+
+    audioWs = new WebSocket(`${WS_URL}/ws/audio?sid=${encodeURIComponent($('codeInput').value.trim().toUpperCase())}&token=${encodeURIComponent(joinToken)}`);
+    audioWs.binaryType = 'arraybuffer';
+    audioWs.onclose = () => {
+        if (stream) setTimeout(() => {
+            audioWs = new WebSocket(`${WS_URL}/ws/audio?sid=${encodeURIComponent($('codeInput').value.trim().toUpperCase())}&token=${encodeURIComponent(joinToken)}`);
+            audioWs.binaryType = 'arraybuffer';
+        }, 2000);
+    };
+}
+
+function toggleMute() {
+    isMuted = !isMuted;
+    stream.getAudioTracks().forEach(t => t.enabled = !isMuted);
+    $('muteBtn').classList.toggle('muted', isMuted);
+}
+
+function toggleCam() {
+    isCamOff = !isCamOff;
+    stream.getVideoTracks().forEach(t => t.enabled = !isCamOff);
+    $('camBtn').classList.toggle('off', isCamOff);
+}
+
+function leaveSession() {
+    signalWs?.close();
+    audioWs?.close();
+    worklet?.disconnect();
+    actx?.close();
+    pc?.close();
+    stream?.getTracks().forEach(t => t.stop());
+    stream = null;
+    $('liveScreen').style.display = 'none';
+    $('joinScreen').style.display = '';
+    $('joinBtn').disabled = false;
+    $('statusLabel').textContent = '';
+}
+</script>
+</body>
+</html>
